@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds tizen/build/: a tiny Samsung TV app that waits for your Mac's Glance
+// Builds tizen/build/: a tiny Samsung TV app that waits for your Mac's Spareglass
 // server and then opens the TV layout. Package it with Tizen Studio (see README).
 //
 //   npm run tizen                      -> uses this Mac's first LAN IP
@@ -22,13 +22,13 @@ export function firstLanIp() {
 export function launcherHtml(server, token) {
   const target = `${server.replace(/\/+$/, '')}/?mode=tv&t=${encodeURIComponent(token)}`;
   return `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Glance</title>
+<html><head><meta charset="utf-8"><title>Spareglass</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#7d8794;font-family:"Samsung One",sans-serif}
 div{position:absolute;top:50%;left:0;right:0;text-align:center;transform:translateY(-50%);font-size:32px}
 b{display:block;color:#e9edf2;font-weight:300;font-size:72px;margin-bottom:24px}
 </style></head>
-<body><div><b>Glance</b><span id="msg">Connecting to your Mac…</span></div>
+<body><div><b>Spareglass</b><span id="msg">Connecting to your Mac…</span></div>
 <script>
 var SERVER = ${JSON.stringify(server.replace(/\/+$/, ''))};
 var TARGET = ${JSON.stringify(target)};

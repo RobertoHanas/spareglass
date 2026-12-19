@@ -13,7 +13,7 @@ test('MCP stdio client: handshake, text and structured results, errors', async (
   const c = new McpStdioClient({ command: process.execPath, args: [FAKE], timeoutMs: 5000 });
   try {
     const r = await c.callTool('echo', { a: 1 });
-    assert.deepEqual(r, { got: { a: 1 }, client: 'glance' });
+    assert.deepEqual(r, { got: { a: 1 }, client: 'spareglass' });
     assert.deepEqual(await c.callTool('structured'), { ok: 1 });
     await assert.rejects(c.callTool('needs_ok'), /AI Connections/);
     await assert.rejects(c.callTool('boom'), /not running/);

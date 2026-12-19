@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Bridge from Claude Code hooks and Codex `notify` to Glance.
+// Bridge from Claude Code hooks and Codex `notify` to Spareglass.
 //
-// Claude Code:  node glance-hook.mjs            (hook JSON on stdin)
-// Codex:        node glance-hook.mjs codex '{…}' (JSON as last argument)
+// Claude Code:  node spareglass-hook.mjs            (hook JSON on stdin)
+// Codex:        node spareglass-hook.mjs codex '{…}' (JSON as last argument)
 //
 // Never breaks the agent: any failure exits 0 with no output, so the agent
 // behaves exactly as if the hook were not installed.
@@ -13,13 +13,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function readConfig() {
-  let token = process.env.GLANCE_TOKEN || '';
-  let port = Number(process.env.GLANCE_PORT) || 0;
+  let token = process.env.SPAREGLASS_TOKEN || '';
+  let port = Number(process.env.SPAREGLASS_PORT) || 0;
   try {
     const env = fs.readFileSync(path.join(ROOT, '.env'), 'utf8');
-    const m = env.match(/^\s*GLANCE_PORT\s*=\s*(\d+)/m);
+    const m = env.match(/^\s*SPAREGLASS_PORT\s*=\s*(\d+)/m);
     if (!port && m) port = Number(m[1]);
-    const t = env.match(/^\s*GLANCE_TOKEN\s*=\s*(\S+)/m);
+    const t = env.match(/^\s*SPAREGLASS_TOKEN\s*=\s*(\S+)/m);
     if (!token && t) token = t[1].replace(/^["']|["']$/g, '');
   } catch { /* no .env */ }
   if (!token) {
@@ -43,7 +43,7 @@ async function post(route, body, timeoutMs) {
   if (!token) return null;
   const res = await fetch(`http://127.0.0.1:${port}${route}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Glance-Token': token },
+    headers: { 'Content-Type': 'application/json', 'X-Spareglass-Token': token },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -58,7 +58,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const evt = JSON.parse((await readStdin()) || '{}');
   if (evt.hook_event_name === 'PermissionRequest') {
-    // Glance answers immediately unless Away mode is on; then it waits for a
+    // Spareglass answers immediately unless Away mode is on; then it waits for a
     // tap on a screen (up to the configured wait, below the hook timeout).
     const r = await post('/api/hooks/claude', evt, 118000);
     if (r && r.decision && (r.decision.behavior === 'allow' || r.decision.behavior === 'deny')) {

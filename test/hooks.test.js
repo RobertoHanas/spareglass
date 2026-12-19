@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeClaudeSettings, mergeCodexToml, codexNotifyLine, hookCommand, CLAUDE_EVENTS } from '../scripts/install-hooks.mjs';
 
-const CMD = hookCommand('/usr/local/bin/node', '/Users/me/agent-tools/glance/hooks/glance-hook.mjs');
+const CMD = hookCommand('/usr/local/bin/node', '/Users/me/agent-tools/spareglass/hooks/spareglass-hook.mjs');
 
-test('Claude settings: adds Glance hooks next to existing ones, idempotently', () => {
+test('Claude settings: adds Spareglass hooks next to existing ones, idempotently', () => {
   const existing = {
     model: 'opus',
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'afplay done.aiff' }] }] },
@@ -21,7 +21,7 @@ test('Claude settings: adds Glance hooks next to existing ones, idempotently', (
   assert.equal(existing.hooks.Stop.length, 1, 'input not mutated');
 });
 
-test('Claude settings: uninstall removes only Glance entries', () => {
+test('Claude settings: uninstall removes only Spareglass entries', () => {
   const installed = mergeClaudeSettings({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } }, CMD);
   const removed = mergeClaudeSettings(installed, CMD, true);
   assert.deepEqual(removed, { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } });
@@ -29,8 +29,8 @@ test('Claude settings: uninstall removes only Glance entries', () => {
 });
 
 test('Codex config: inserts notify above the first table, respects existing notify', () => {
-  const line = codexNotifyLine('/usr/local/bin/node', '/x/glance-hook.mjs');
-  assert.equal(line, 'notify = ["/usr/local/bin/node", "/x/glance-hook.mjs", "codex"]');
+  const line = codexNotifyLine('/usr/local/bin/node', '/x/spareglass-hook.mjs');
+  assert.equal(line, 'notify = ["/usr/local/bin/node", "/x/spareglass-hook.mjs", "codex"]');
   const toml = 'model = "gpt-5-codex"\n\n[mcp_servers.docs]\ncommand = "npx"\n';
   const r = mergeCodexToml(toml, line);
   assert.equal(r.status, 'added');

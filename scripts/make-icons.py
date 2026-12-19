@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders the Glance icon at every size the screens need.
+"""Renders the Spareglass icon at every size the screens need.
 
     python3 scripts/make-icons.py
 

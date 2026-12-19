@@ -1,11 +1,11 @@
 // Ikuna focus data through Ikuna's own MCP helper (npx ikuna-mcp), the same
-// signed bridge Claude uses. Glance keeps one helper process alive.
+// signed bridge Claude uses. Spareglass keeps one helper process alive.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { dayKey } from './usage.js';
 
 export class McpStdioClient {
-  constructor({ command, args = [], env = {}, timeoutMs = 20000, spawnImpl = spawn, clientName = 'glance' }) {
+  constructor({ command, args = [], env = {}, timeoutMs = 20000, spawnImpl = spawn, clientName = 'spareglass' }) {
     Object.assign(this, { command, args, env, timeoutMs, spawnImpl, clientName });
     this.proc = null;
     this.ready = null;
@@ -102,7 +102,7 @@ export class McpStdioClient {
     if (r && r.isError) throw new Error((data && (data.message || data.error || data.text)) || text || `${name} failed`);
     const blob = JSON.stringify(data || {});
     if (/confirmation_required/.test(blob)) {
-      throw new Error('Approve "glance" in Ikuna > Settings > AI Connections');
+      throw new Error('Approve "spareglass" in Ikuna > Settings > AI Connections');
     }
     return data;
   }

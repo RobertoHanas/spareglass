@@ -88,7 +88,7 @@ test('aggregate buckets today, week, days, sources and models', () => {
 });
 
 test('UsageCollector reads directories and reuses unchanged files', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
   const proj = path.join(dir, 'claude', 'proj-a');
   fs.mkdirSync(proj, { recursive: true });
   const file = path.join(proj, 's.jsonl');
@@ -126,7 +126,7 @@ test('Antigravity transcripts: planner responses only, cache reads split out of 
 });
 
 test('collector adds Antigravity tokens and Cursor/Grok activity from today', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
   const ag = path.join(dir, 'brain', 'conv1', '.system_generated', 'logs');
   fs.mkdirSync(path.join(ag, 'chunks'), { recursive: true });
   const line = JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: new Date().toISOString(), model: 'gemini-3.8-flash-medium', input_tokens: 100, output_tokens: 10 });
@@ -172,7 +172,7 @@ test('sessions carry project from cwd; weekly cost by source and model', async (
   const { projectFromDir } = await import('../src/usage.js');
   assert.equal(projectFromDir('Users-jane-Documents-GitHub-DesktopApp'), 'DesktopApp');
   assert.equal(projectFromDir('Users-jane-Documents-CODE-APM-Tracker-Widget'), 'APM-Tracker-Widget');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
   const proj = path.join(dir, 'claude', 'p');
   fs.mkdirSync(proj, { recursive: true });
   const now = Date.now();

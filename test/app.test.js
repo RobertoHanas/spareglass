@@ -44,7 +44,7 @@ test('health is public, data requires the token', async () => {
     assert.equal((await fetch(base + '/api/health')).status, 200);
     assert.equal((await fetch(base + '/api/data')).status, 401);
     assert.equal((await fetch(base + '/api/data?t=wrong')).status, 401);
-    const r = await fetch(base + '/api/data', { headers: { 'X-Glance-Token': 'secret' } });
+    const r = await fetch(base + '/api/data', { headers: { 'X-Spareglass-Token': 'secret' } });
     assert.equal(r.status, 200);
     const d = await r.json();
     assert.equal(d.tokens.today.total, 7);
@@ -66,7 +66,7 @@ test('source failures are reported, not fatal', async () => {
 test('actions run only when whitelisted and via POST', async () => {
   const { app, base, ran } = await boot();
   try {
-    const h = { 'X-Glance-Token': 'secret' };
+    const h = { 'X-Spareglass-Token': 'secret' };
     assert.equal((await fetch(base + '/api/action/beep', { method: 'POST', headers: h })).status, 200);
     assert.deepEqual(ran, [['say', ['hi']]]);
     assert.equal((await fetch(base + '/api/action/rm-rf', { method: 'POST', headers: h })).status, 404);
@@ -80,7 +80,7 @@ test('static files are served and traversal is blocked', async () => {
   try {
     const r = await fetch(base + '/');
     assert.equal(r.status, 200);
-    assert.match(await r.text(), /<title>Glance<\/title>/);
+    assert.match(await r.text(), /<title>Spareglass<\/title>/);
     assert.equal((await fetch(base + '/app.js')).headers.get('content-type'), 'text/javascript; charset=utf-8');
     assert.notEqual((await fetch(base + '/%2e%2e/package.json')).status, 200);
     assert.equal((await fetch(base + '/missing.png')).status, 404);
@@ -119,10 +119,10 @@ test('helpers: battery, env, merge, token compare, tizen launcher', () => {
 });
 
 
-const HOOK = path.join(ROOT, 'hooks', 'glance-hook.mjs');
+const HOOK = path.join(ROOT, 'hooks', 'spareglass-hook.mjs');
 function runHook(port, payload, args = []) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [HOOK, ...args], { env: { ...process.env, GLANCE_TOKEN: 'secret', GLANCE_PORT: String(port) } });
+    const p = spawn(process.execPath, [HOOK, ...args], { env: { ...process.env, SPAREGLASS_TOKEN: 'secret', SPAREGLASS_PORT: String(port) } });
     let out = '';
     p.stdout.on('data', (c) => { out += c; });
     p.on('exit', (code) => resolve({ code, out }));
@@ -136,7 +136,7 @@ async function waitFor(fn, ms = 4000) {
 
 test('hook script feeds the Agent Watcher and Away mode approves from a screen', async () => {
   const { app, base, port } = await boot();
-  const h = { 'X-Glance-Token': 'secret', 'Content-Type': 'application/json' };
+  const h = { 'X-Spareglass-Token': 'secret', 'Content-Type': 'application/json' };
   try {
     const r1 = await runHook(port, { session_id: 'abc', cwd: '/w/web-app', hook_event_name: 'UserPromptSubmit', prompt: 'ship it' });
     assert.deepEqual(r1, { code: 0, out: '' });
@@ -175,7 +175,7 @@ test('hook script feeds the Agent Watcher and Away mode approves from a screen',
   } finally { await app.close(); }
 });
 
-test('hook script is silent and harmless when Glance is down', async () => {
+test('hook script is silent and harmless when Spareglass is down', async () => {
   const r = await runHook(1, { session_id: 'x', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {} });
   assert.deepEqual(r, { code: 0, out: '' });
 });
@@ -186,7 +186,7 @@ test('SSE stream pushes agent updates and alerts', async () => {
     const res = await fetch(base + '/api/stream?t=secret');
     assert.equal(res.headers.get('content-type'), 'text/event-stream');
     const reader = res.body.getReader();
-    await fetch(base + '/api/hooks/claude', { method: 'POST', headers: { 'X-Glance-Token': 'secret' }, body: JSON.stringify({ session_id: 'q', hook_event_name: 'Notification', message: 'needs input' }) });
+    await fetch(base + '/api/hooks/claude', { method: 'POST', headers: { 'X-Spareglass-Token': 'secret' }, body: JSON.stringify({ session_id: 'q', hook_event_name: 'Notification', message: 'needs input' }) });
     let text = '';
     const dec = new TextDecoder();
     while (!(text.includes('event: alert') && text.includes('event: agents'))) {
@@ -217,7 +217,7 @@ test('macro buttons are runnable but not listed as Mac actions; focus buttons us
   });
   const { port } = await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${port}`;
-  const h = { 'X-Glance-Token': 'secret' };
+  const h = { 'X-Spareglass-Token': 'secret' };
   try {
     const d = await (await fetch(base + '/api/data', { headers: h })).json();
     assert.deepEqual(d.actions.map((a) => a.id), ['a1']);
@@ -246,7 +246,7 @@ test('manifest carries the token into the home-screen start URL only when it is 
   } finally { await app.close(); }
 });
 
-test('serveHttpsUrls finds the Tailscale Serve address that proxies to Glance', async () => {
+test('serveHttpsUrls finds the Tailscale Serve address that proxies to Spareglass', async () => {
   const { serveHttpsUrls } = await import('../src/app.js');
   const status = { TCP: { 443: { HTTPS: true } }, Web: {
     'mac.tail1234.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } },
@@ -261,7 +261,7 @@ test('screen errors are logged on the Mac, and the service worker is served', as
   const lines = [];
   const { app, base } = await boot({ log: (...a) => lines.push(a.join(' ')) });
   try {
-    const r = await fetch(base + '/api/client-error', { method: 'POST', headers: { 'X-Glance-Token': 'secret', 'Content-Type': 'application/json' },
+    const r = await fetch(base + '/api/client-error', { method: 'POST', headers: { 'X-Spareglass-Token': 'secret', 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'x is undefined', ua: 'Android 10', stack: 'at render' }) });
     assert.equal(r.status, 200);
     assert.ok(lines.some((l) => l.includes('screen error: x is undefined') && l.includes('Android 10')));

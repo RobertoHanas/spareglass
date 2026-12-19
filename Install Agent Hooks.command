@@ -1,5 +1,5 @@
 #!/bin/bash
-# Adds Glance's Agent Watcher hooks to Claude Code (~/.claude/settings.json)
+# Adds Spareglass's Agent Watcher hooks to Claude Code (~/.claude/settings.json)
 # and Codex (~/.codex/config.toml). Backs both up first and keeps your own hooks.
 cd "$(dirname "$0")"
 node scripts/install-hooks.mjs

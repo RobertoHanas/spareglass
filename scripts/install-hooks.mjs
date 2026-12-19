@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// Installs Glance's Agent Watcher hooks.
+// Installs Spareglass's Agent Watcher hooks.
 //   npm run install-hooks              Claude Code + Codex
 //   npm run install-hooks -- --uninstall
-// Backs up each file it changes (…glance-backup-<time>) and only touches
-// Glance's own entries, so your other hooks and settings stay as they are.
+// Backs up each file it changes (…spareglass-backup-<time>) and only touches
+// Spareglass's own entries, so your other hooks and settings stay as they are.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HOOK = path.join(ROOT, 'hooks', 'glance-hook.mjs');
-const MARK = 'glance-hook.mjs';
+const HOOK = path.join(ROOT, 'hooks', 'spareglass-hook.mjs');
+const MARK = 'spareglass-hook.mjs';
 
 export const CLAUDE_EVENTS = {
   SessionStart: { timeout: 5 },
@@ -75,7 +75,7 @@ export function codexNotifyLine(node = process.execPath, hook = HOOK) {
 function backup(file) {
   if (!fs.existsSync(file)) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const dest = `${file}.glance-backup-${stamp}`;
+  const dest = `${file}.spareglass-backup-${stamp}`;
   fs.copyFileSync(file, dest);
   return dest;
 }
@@ -99,7 +99,7 @@ function main() {
     const r = mergeCodexToml(text, codexNotifyLine(), uninstall);
     if (r.status === 'conflict') {
       console.log(`Codex: ${codexFile} already has its own "notify" program, left untouched.`);
-      console.log(`  To use Glance instead, replace that line with:\n  ${codexNotifyLine()}`);
+      console.log(`  To use Spareglass instead, replace that line with:\n  ${codexNotifyLine()}`);
     } else if (r.status !== 'unchanged') {
       const b2 = backup(codexFile);
       fs.writeFileSync(codexFile, r.text.endsWith('\n') ? r.text : r.text + '\n');

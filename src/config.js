@@ -135,8 +135,8 @@ export function loadConfig({ root = ROOT, env = process.env } = {}) {
   const user = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : {};
 
   const base = {
-    port: Number(e.GLANCE_PORT) || 8787,
-    host: e.GLANCE_HOST || '0.0.0.0',
+    port: Number(e.SPAREGLASS_PORT) || 8787,
+    host: e.SPAREGLASS_HOST || '0.0.0.0',
     refreshSeconds: 300,
     lookbackDays: 14,
     posthog: {
@@ -162,7 +162,7 @@ export function loadConfig({ root = ROOT, env = process.env } = {}) {
   if (!cfg.posthog.apiKey) cfg.posthog.apiKey = e.POSTHOG_PERSONAL_API_KEY || '';
   cfg.posthog.host = String(cfg.posthog.host).replace(/\/+$/, '');
   cfg.refreshSeconds = Math.max(30, Number(cfg.refreshSeconds) || 300);
-  cfg.token = e.GLANCE_TOKEN || cfg.token || loadOrCreateToken(root);
+  cfg.token = e.SPAREGLASS_TOKEN || cfg.token || loadOrCreateToken(root);
   if (cfg.ikuna && cfg.ikuna.enabled !== false && cfg.macro && Array.isArray(cfg.macro.pages)) {
     const hasFocus = cfg.macro.pages.some((pg) => (pg.buttons || []).some((b) => b.type === 'focus'));
     if (!hasFocus) cfg.macro = { ...cfg.macro, pages: [FOCUS_MACRO_PAGE, ...cfg.macro.pages] };

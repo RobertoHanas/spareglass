@@ -1,14 +1,14 @@
 #!/bin/bash
-# Double-click on a Mac. Installs Glance as a login agent the first time, and
+# Double-click on a Mac. Installs Spareglass as a login agent the first time, and
 # restarts it after that so it picks up changes to .env and config.json.
 cd "$(dirname "$0")"
-LABEL="com.glance.server"
+LABEL="com.spareglass.server"
 if [ -f "$HOME/Library/LaunchAgents/$LABEL.plist" ]; then
-  launchctl kickstart -k "gui/$(id -u)/$LABEL" && echo "Glance restarted with your latest settings."
+  launchctl kickstart -k "gui/$(id -u)/$LABEL" && echo "Spareglass restarted with your latest settings."
   sleep 1
   node server.js --urls
 else
-  echo "Installing Glance as a login agent..."
+  echo "Installing Spareglass as a login agent..."
   npm run install-agent
 fi
 echo

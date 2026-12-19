@@ -137,7 +137,7 @@ export class AgentHub {
     }
     this.waiting.get(requestId)(behavior === 'allow'
       ? { behavior: 'allow' }
-      : { behavior: 'deny', message: 'Denied from Glance' });
+      : { behavior: 'deny', message: 'Denied from Spareglass' });
     return { ok: true };
   }
 

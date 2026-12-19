@@ -1,10 +1,10 @@
 #!/bin/bash
-# Runs Glance at login and keeps it alive (macOS LaunchAgent).
+# Runs Spareglass at login and keeps it alive (macOS LaunchAgent).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(command -v node || true)"
-LABEL="com.glance.server"
+LABEL="com.spareglass.server"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 if [ -z "$NODE" ]; then
@@ -33,8 +33,8 @@ cat > "$PLIST" <<EOF
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$DIR/data/glance.log</string>
-  <key>StandardErrorPath</key><string>$DIR/data/glance.log</string>
+  <key>StandardOutPath</key><string>$DIR/data/spareglass.log</string>
+  <key>StandardErrorPath</key><string>$DIR/data/spareglass.log</string>
 </dict>
 </plist>
 EOF
@@ -42,7 +42,7 @@ EOF
 launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-echo "Glance installed as a login agent ($PLIST)"
-echo "Logs: $DIR/data/glance.log"
+echo "Spareglass installed as a login agent ($PLIST)"
+echo "Logs: $DIR/data/spareglass.log"
 sleep 1
 "$NODE" "$DIR/server.js" --urls

@@ -21,7 +21,7 @@ const { port, urls, tailscale } = await app.listen();
 
 const ph = config.posthog.apiKey && config.posthog.projects.length
   ? `${config.posthog.projects.length} project(s)` : 'not configured (see .env.example)';
-console.log(`Glance running on port ${port}, refresh every ${config.refreshSeconds}s`);
+console.log(`Spareglass running on port ${port}, refresh every ${config.refreshSeconds}s`);
 console.log(`PostHog: ${ph}`);
 console.log('Open on your devices:');
 for (const u of urls) console.log('  ' + u);

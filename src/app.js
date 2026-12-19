@@ -340,7 +340,7 @@ export function createApp(config, deps = {}) {
 
   async function handle(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'X-Glance-Token, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'X-Spareglass-Token, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
@@ -354,7 +354,7 @@ export function createApp(config, deps = {}) {
     }
     if (p === '/api/health') return send(res, 200, { ok: true, time: Date.now() });
 
-    const token = req.headers['x-glance-token'] || url.searchParams.get('t');
+    const token = req.headers['x-spareglass-token'] || url.searchParams.get('t');
     if (!safeEqual(token, config.token)) return send(res, 401, { error: 'bad token' });
 
     for (const [method, re, fn] of routes) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo mode: runs Glance with made-up data so you can try every page without
+// Demo mode: runs Spareglass with made-up data so you can try every page without
 // any API keys. Nothing is read from your own agent logs or accounts.
 //
 //   npm run demo                # http://localhost:8787/?t=demo
@@ -27,7 +27,7 @@ const MIN = 60000;
 const DAY = 864e5;
 
 // ---- Fake agent logs, written to a temp folder --------------------------------
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-demo-'));
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-demo-'));
 const write = (rel, lines) => {
   const f = path.join(home, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -202,7 +202,7 @@ await app.refreshFocus();
 const cleanup = () => { try { fs.rmSync(home, { recursive: true, force: true }); } catch {} process.exit(0); };
 process.on('SIGINT', cleanup);
 process.on('SIGTERM', cleanup);
-console.log(`Glance demo running with made-up data:
+console.log(`Spareglass demo running with made-up data:
   phone  http://localhost:${PORT}/?t=${TOKEN}
   TV     http://localhost:${PORT}/?t=${TOKEN}&mode=tv
 Add --lan to open it from other devices. Ctrl+C to stop.`);

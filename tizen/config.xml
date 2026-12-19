@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://glance.local/tv" version="1.0.0" viewmodes="maximized">
-  <tizen:application id="GlanceTV01.Glance" package="GlanceTV01" required_version="2.3"/>
-  <name>Glance</name>
+        id="http://spareglass.local/tv" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="Spareglas1.Spareglass" package="Spareglas1" required_version="2.3"/>
+  <name>Spareglass</name>
   <icon src="icon.png"/>
   <content src="index.html"/>
   <access origin="*" subdomains="true"/>

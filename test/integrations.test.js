@@ -16,7 +16,7 @@ const NOW = Date.parse('2026-12-19T10:00:00Z');
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 function tmpFile(name, content) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
   const f = path.join(dir, name);
   fs.writeFileSync(f, content);
   return f;
@@ -49,7 +49,7 @@ test('matchSite prefers domain properties, then URL prefixes', () => {
 
 test('Search Console: service-account token, per-property totals, daily series, top queries', async () => {
   const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const saFile = tmpFile('sa.json', JSON.stringify({ client_email: 'glance@proj.iam.gserviceaccount.com', private_key: rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }) }));
+  const saFile = tmpFile('sa.json', JSON.stringify({ client_email: 'spareglass@proj.iam.gserviceaccount.com', private_key: rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }) }));
   const bodies = [];
   const fetchImpl = async (url, init = {}) => {
     if (url === 'https://oauth2.googleapis.com/token') {

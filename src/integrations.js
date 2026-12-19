@@ -300,7 +300,7 @@ export async function collectGithub(cfg, { env, fetchImpl = fetch }) {
   const token = env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN not set in .env');
   const user = cfg.user;
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'glance-dashboard' };
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'spareglass-dashboard' };
   const gh = async (path) => okJson(await fetchImpl(`https://api.github.com${path}`, { headers, signal: AbortSignal.timeout(20000) }), 'GitHub');
   const owners = [user, ...(cfg.owners || [])].map((o) => `user:${o}`).join(' ');
   const search = async (q) => (await gh(`/search/issues?q=${encodeURIComponent(q)}&per_page=100&sort=updated`)).items || [];
@@ -380,7 +380,7 @@ export function parseAppcast(xml) {
 export async function collectSparkle(cfg, { fetchImpl = fetch, posthogCfg = null, resolveProject = null }) {
   const feeds = await Promise.all((cfg.feeds || []).map(async (f) => {
     try {
-      const res = await fetchImpl(f.url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'glance-dashboard' } });
+      const res = await fetchImpl(f.url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'spareglass-dashboard' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const items = parseAppcast(await res.text());
       return { name: f.name || f.url, url: f.url, current: items[0] || null, builds: items.length, recent: items.slice(0, 4) };

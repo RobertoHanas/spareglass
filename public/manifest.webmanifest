@@ -1,6 +1,6 @@
 {
-  "name": "Glance",
-  "short_name": "Glance",
+  "name": "Spareglass",
+  "short_name": "Spareglass",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "any",

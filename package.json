@@ -1,5 +1,5 @@
 {
-  "name": "glance",
+  "name": "spareglass",
   "version": "1.1.0",
   "description": "Ambient dashboard served from your Mac to old phones and TVs: AI agent tokens, costs and sessions, PostHog, revenue tickers, releases, GitHub, and a macro pad.",
   "type": "module",

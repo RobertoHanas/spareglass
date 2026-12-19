@@ -1,4 +1,4 @@
-/* Glance client. ES2017, no optional chaining or object spread, flexbox only,
+/* Spareglass client. ES2017, no optional chaining or object spread, flexbox only,
    so it runs on 2018-era Android browsers and Samsung Tizen TVs. */
 (function () {
   'use strict';
@@ -21,18 +21,23 @@
 
   var qs = parseQuery(location.search);
   var store = safeStorage();
-  var token = qs.t || store.get('glance.token');
-  // A page served by Glance talks to the server it came from: that address
+  // Screens set up before the rename to Spareglass keep their token and settings.
+  ['token', 'server', 'mode', 'pages', 'prefs', 'last'].forEach(function (k) {
+    var legacy = store.get('gl' + 'ance.' + k);
+    if (legacy != null && store.get('spareglass.' + k) == null) store.set('spareglass.' + k, legacy);
+  });
+  var token = qs.t || store.get('spareglass.token');
+  // A page served by Spareglass talks to the server it came from: that address
   // demonstrably works on this device. A saved server address is only used
-  // where the page is not served by Glance (the Tizen TV app) or with ?server=.
-  var servedByGlance = /^https?:$/.test(location.protocol);
-  var base = (qs.server || (servedByGlance ? '' : store.get('glance.server')) || '').replace(/\/+$/, '');
-  if (servedByGlance && !qs.server) store.del('glance.server');
-  if (qs.t) store.set('glance.token', qs.t);
-  if (qs.server) store.set('glance.server', qs.server);
-  if (qs.mode) store.set('glance.mode', qs.mode);
-  if (qs.pages) store.set('glance.pages', qs.pages === 'all' ? '' : qs.pages);
-  var mode = qs.mode || store.get('glance.mode') || '';
+  // where the page is not served by Spareglass (the Tizen TV app) or with ?server=.
+  var servedBySpareglass = /^https?:$/.test(location.protocol);
+  var base = (qs.server || (servedBySpareglass ? '' : store.get('spareglass.server')) || '').replace(/\/+$/, '');
+  if (servedBySpareglass && !qs.server) store.del('spareglass.server');
+  if (qs.t) store.set('spareglass.token', qs.t);
+  if (qs.server) store.set('spareglass.server', qs.server);
+  if (qs.mode) store.set('spareglass.mode', qs.mode);
+  if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
+  var mode = qs.mode || store.get('spareglass.mode') || '';
 
   var prefs = loadPrefs();
   var $ = function (id) { return document.getElementById(id); };
@@ -62,10 +67,10 @@
   }
   function loadPrefs() {
     var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true };
-    try { var p = JSON.parse(store.get('glance.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
+    try { var p = JSON.parse(store.get('spareglass.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
     return d;
   }
-  function savePrefs() { store.set('glance.prefs', JSON.stringify(prefs)); }
+  function savePrefs() { store.set('spareglass.prefs', JSON.stringify(prefs)); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -695,7 +700,7 @@
 
   // ---------- page registry ----------
   function allowedList() {
-    var raw = store.get('glance.pages');
+    var raw = store.get('spareglass.pages');
     if (!raw) return null;
     return raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
   }
@@ -903,7 +908,7 @@
       h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
         '<button class="btn small" data-fullscreen="1">' + (document.fullscreenElement || document.webkitFullscreenElement ? 'Exit' : 'Enter') + '</button></div>';
     } else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
-      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">On iPhone: Share > Add to Home Screen, then open Glance from that icon</div></div></div>';
+      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">On iPhone: Share > Add to Home Screen, then open Spareglass from that icon</div></div></div>';
     }
     h += '<div class="sgroup">Agent Watcher · every screen</div>';
     h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
@@ -1035,7 +1040,7 @@
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);
     if (!current.length) current = ['tokens'];
-    store.set('glance.pages', current.length === all.length ? '' : current.join(','));
+    store.set('spareglass.pages', current.length === all.length ? '' : current.join(','));
     render();
   }
 
@@ -1132,7 +1137,7 @@
 
   // ---------- network ----------
   function api(path, method, body) {
-    var opt = { method: method || 'GET', headers: { 'X-Glance-Token': token }, cache: 'no-store' };
+    var opt = { method: method || 'GET', headers: { 'X-Spareglass-Token': token }, cache: 'no-store' };
     if (body) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch(base + path, opt).then(function (r) {
       if (r.status === 401) { showSetup(); throw new Error('unauthorized'); }
@@ -1149,7 +1154,7 @@
       state.lastOk = Date.now();
       state.failing = false;
       state.netError = '';
-      try { store.set('glance.last', JSON.stringify(d)); } catch (e) { /* quota */ }
+      try { store.set('spareglass.last', JSON.stringify(d)); } catch (e) { /* quota */ }
       safeRender();
       tick();
     }, function (err) {
@@ -1209,8 +1214,8 @@
       var origin = '';
       var o = raw.match(/^(https?:\/\/[^\/?#]+)/);
       if (o && o[1] !== location.origin) origin = o[1];
-      store.set('glance.token', t);
-      if (origin && !servedByGlance) store.set('glance.server', origin);
+      store.set('spareglass.token', t);
+      if (origin && !servedBySpareglass) store.set('spareglass.server', origin);
       location.replace((origin || '') + '/?t=' + encodeURIComponent(t) + (mode ? '&mode=' + encodeURIComponent(mode) : ''));
     });
   }
@@ -1220,7 +1225,7 @@
     var el = $('manifest');
     if (!el || !token) return;
     var q = '?t=' + encodeURIComponent(token) + (mode ? '&mode=' + encodeURIComponent(mode) : '');
-    var pages = store.get('glance.pages');
+    var pages = store.get('spareglass.pages');
     if (pages) q += '&pages=' + encodeURIComponent(pages);
     el.setAttribute('href', 'manifest.webmanifest' + q);
   }
@@ -1406,7 +1411,7 @@
       try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) { /* not supported */ }
     }
     try {
-      var cached = store.get('glance.last');
+      var cached = store.get('spareglass.last');
       if (cached) { state.data = JSON.parse(cached); safeRender(); }
     } catch (e) { /* ignore */ }
 
