@@ -49,27 +49,55 @@ export function mergeClaudeSettings(settings, command, uninstall = false) {
   return out;
 }
 
-// Returns { text, status: 'added' | 'removed' | 'unchanged' | 'conflict' }
-export function mergeCodexToml(text, notifyLine, uninstall = false) {
+// Reads the array on a `notify = [...]` line, or null if it can't be read.
+export function parseNotify(line) {
+  const m = String(line).match(/^\s*notify\s*=\s*(\[.*\])\s*(#.*)?$/);
+  if (!m) return null;
+  try {
+    const arr = JSON.parse(m[1]);
+    return Array.isArray(arr) && arr.length && arr.every((x) => typeof x === 'string') ? arr : null;
+  } catch { return null; }
+}
+
+// Codex runs a single `notify` program. When another tool already uses it,
+// Spareglass goes first and then runs that program with the same arguments
+// ("--then"), so both keep working. Uninstalling puts the original line back.
+// Returns { text, status: 'added' | 'chained' | 'removed' | 'unchanged' | 'conflict' }
+export function mergeCodexToml(text, makeLine, uninstall = false) {
+  const build = typeof makeLine === 'function' ? makeLine : () => makeLine;
   const lines = String(text || '').split('\n');
   const firstTable = lines.findIndex((l) => /^\s*\[/.test(l));
   const top = firstTable < 0 ? lines.length : firstTable;
   const idx = lines.slice(0, top).findIndex((l) => /^\s*notify\s*=/.test(l));
   if (idx >= 0) {
+    const arr = parseNotify(lines[idx]);
     const ours = lines[idx].includes(MARK);
-    if (!ours) return { text, status: uninstall ? 'unchanged' : 'conflict' };
-    if (uninstall) { lines.splice(idx, 1); return { text: lines.join('\n'), status: 'removed' }; }
-    if (lines[idx] === notifyLine) return { text, status: 'unchanged' };
-    lines[idx] = notifyLine;
+    if (!ours) {
+      if (uninstall) return { text, status: 'unchanged' };
+      if (!arr) return { text, status: 'conflict' };
+      lines[idx] = build(arr);
+      return { text: lines.join('\n'), status: 'chained' };
+    }
+    const then = arr ? arr.indexOf('--then') : -1;
+    const chain = then >= 0 ? arr.slice(then + 1) : [];
+    if (uninstall) {
+      if (chain.length) lines[idx] = `notify = [${chain.map((c) => JSON.stringify(c)).join(', ')}]`;
+      else lines.splice(idx, 1);
+      return { text: lines.join('\n'), status: 'removed' };
+    }
+    const line = build(chain);
+    if (lines[idx] === line) return { text, status: 'unchanged' };
+    lines[idx] = line;
     return { text: lines.join('\n'), status: 'added' };
   }
   if (uninstall) return { text, status: 'unchanged' };
-  lines.splice(top, 0, notifyLine, ...(top < lines.length ? [''] : []));
+  lines.splice(top, 0, build([]), ...(top < lines.length ? [''] : []));
   return { text: lines.join('\n').replace(/^\n+/, ''), status: 'added' };
 }
 
-export function codexNotifyLine(node = process.execPath, hook = HOOK) {
-  return `notify = [${JSON.stringify(node)}, ${JSON.stringify(hook)}, "codex"]`;
+export function codexNotifyLine(node = process.execPath, hook = HOOK, chain = []) {
+  const parts = [node, hook, 'codex', ...(chain.length ? ['--then', ...chain] : [])];
+  return `notify = [${parts.map((p) => JSON.stringify(p)).join(', ')}]`;
 }
 
 function backup(file) {
@@ -96,10 +124,14 @@ function main() {
   const codexFile = path.join(home, '.codex', 'config.toml');
   if (fs.existsSync(path.dirname(codexFile))) {
     const text = fs.existsSync(codexFile) ? fs.readFileSync(codexFile, 'utf8') : '';
-    const r = mergeCodexToml(text, codexNotifyLine(), uninstall);
+    const r = mergeCodexToml(text, (chain) => codexNotifyLine(process.execPath, HOOK, chain), uninstall);
     if (r.status === 'conflict') {
-      console.log(`Codex: ${codexFile} already has its own "notify" program, left untouched.`);
-      console.log(`  To use Spareglass instead, replace that line with:\n  ${codexNotifyLine()}`);
+      console.log(`Codex: ${codexFile} has a "notify" line Spareglass can't read, left untouched.`);
+      console.log(`  To use Spareglass, replace that line with:\n  ${codexNotifyLine()}`);
+    } else if (r.status === 'chained') {
+      const b2 = backup(codexFile);
+      fs.writeFileSync(codexFile, r.text.endsWith('\n') ? r.text : r.text + '\n');
+      console.log(`Codex: another program already used "notify"; Spareglass now runs first and then calls it, so both work${b2 ? ` (backup ${path.basename(b2)})` : ''}`);
     } else if (r.status !== 'unchanged') {
       const b2 = backup(codexFile);
       fs.writeFileSync(codexFile, r.text.endsWith('\n') ? r.text : r.text + '\n');

@@ -7,6 +7,7 @@
 // Never breaks the agent: any failure exits 0 with no output, so the agent
 // behaves exactly as if the hook were not installed.
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +39,15 @@ function readStdin() {
   });
 }
 
+export function runChained(cmd, payload, spawnImpl = spawn) {
+  try {
+    const child = spawnImpl(cmd[0], [...cmd.slice(1), payload], { detached: true, stdio: 'ignore' });
+    if (child && child.on) child.on('error', () => {});
+    if (child && child.unref) child.unref();
+    return true;
+  } catch { return false; }
+}
+
 async function post(route, body, timeoutMs) {
   const { token, port } = readConfig();
   if (!token) return null;
@@ -52,6 +62,10 @@ async function post(route, body, timeoutMs) {
 
 export async function main(argv = process.argv.slice(2)) {
   if (argv[0] === 'codex') {
+    // Another tool's notify program, kept by the installer: run it first with
+    // the same payload so it works whether or not Spareglass is up.
+    const then = argv.indexOf('--then');
+    if (then > 0 && argv.length > then + 2) runChained(argv.slice(then + 1, -1), argv[argv.length - 1]);
     const payload = JSON.parse(argv[argv.length - 1] || '{}');
     await post('/api/hooks/codex', payload, 1500);
     return '';

@@ -23,7 +23,7 @@ After changing `.env` or `config.json`, double-click **Start Spareglass.command*
 
 ## 2. Agent Watcher
 
-`npm run install-hooks` adds Spareglass's hooks to `~/.claude/settings.json` and a `notify` program to `~/.codex/config.toml`. It backs up both files first, leaves your own hooks alone, and is safe to run twice. `npm run uninstall-hooks` removes exactly what it added. Restart running agent sessions afterwards.
+`npm run install-hooks` adds Spareglass's hooks to `~/.claude/settings.json` and a `notify` program to `~/.codex/config.toml`. It backs up both files first, leaves your own hooks alone, and is safe to run twice. Codex runs only one `notify` program, so if another tool already has it, Spareglass runs first and then calls that program with the same details, and both keep working. `npm run uninstall-hooks` removes exactly what it added and puts the original `notify` line back. Restart running agent sessions afterwards.
 
 What each screen shows:
 
