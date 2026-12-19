@@ -29,6 +29,16 @@ const TYPES = {
   '.ico': 'image/x-icon',
 };
 
+export function readCookie(header, name) {
+  for (const part of String(header || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; }
+    }
+  }
+  return null;
+}
+
 export function safeEqual(a, b) {
   const x = Buffer.from(String(a || ''));
   const y = Buffer.from(String(b || ''));
@@ -234,6 +244,29 @@ export function createApp(config, deps = {}) {
     res.end(data);
   }
 
+  // The page itself. When it is opened with a valid ?t= (or the device already
+  // has the token cookie), the manifest link carries the token, so an installed
+  // app (Android "Install app", iPhone "Add to Home Screen") starts signed in,
+  // even though installed apps get their own empty storage on some platforms.
+  async function serveIndex(req, res, params) {
+    let html;
+    try { html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
+    const fromQuery = params.get('t');
+    const fromCookie = readCookie(req.headers.cookie, 'sg_t');
+    const token = fromQuery && safeEqual(fromQuery, config.token) ? fromQuery
+      : fromCookie && safeEqual(fromCookie, config.token) ? fromCookie : null;
+    const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+    if (token) {
+      const q = new URLSearchParams({ t: token });
+      for (const k of ['mode', 'pages']) if (params.get(k) && /^[\w,-]{1,80}$/.test(params.get(k))) q.set(k, params.get(k));
+      html = html.replace('href="manifest.webmanifest"', `href="manifest.webmanifest?${q.toString().replace(/&/g, '&amp;')}"`);
+      const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
+      headers['Set-Cookie'] = `sg_t=${encodeURIComponent(token)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+    }
+    res.writeHead(200, headers);
+    res.end(html);
+  }
+
   async function serveStatic(res, pathname) {
     const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
     const file = path.resolve(publicDir, rel);
@@ -350,6 +383,7 @@ export function createApp(config, deps = {}) {
     if (!p.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method' });
       if (p === '/manifest.webmanifest') return serveManifest(res, url.searchParams);
+      if (p === '/' || p === '/index.html') return serveIndex(req, res, url.searchParams);
       return serveStatic(res, p);
     }
     if (p === '/api/health') return send(res, 200, { ok: true, time: Date.now() });

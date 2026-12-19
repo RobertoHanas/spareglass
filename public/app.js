@@ -26,14 +26,14 @@
     var legacy = store.get('gl' + 'ance.' + k);
     if (legacy != null && store.get('spareglass.' + k) == null) store.set('spareglass.' + k, legacy);
   });
-  var token = qs.t || store.get('spareglass.token');
+  var token = qs.t || store.get('spareglass.token') || readCookie('sg_t');
   // A page served by Spareglass talks to the server it came from: that address
   // demonstrably works on this device. A saved server address is only used
   // where the page is not served by Spareglass (the Tizen TV app) or with ?server=.
   var servedBySpareglass = /^https?:$/.test(location.protocol);
   var base = (qs.server || (servedBySpareglass ? '' : store.get('spareglass.server')) || '').replace(/\/+$/, '');
   if (servedBySpareglass && !qs.server) store.del('spareglass.server');
-  if (qs.t) store.set('spareglass.token', qs.t);
+  if (token) store.set('spareglass.token', token);
   if (qs.server) store.set('spareglass.server', qs.server);
   if (qs.mode) store.set('spareglass.mode', qs.mode);
   if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
@@ -57,6 +57,16 @@
       out[k] = i < 0 ? '' : decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' '));
     });
     return out;
+  }
+  function readCookie(name) {
+    var parts = String(document.cookie || '').split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var kv = parts[i].split('=');
+      if (kv[0].replace(/^\s+|\s+$/g, '') === name && kv.length > 1) {
+        try { return decodeURIComponent(kv.slice(1).join('=')); } catch (e) { return null; }
+      }
+    }
+    return null;
   }
   function safeStorage() {
     return {

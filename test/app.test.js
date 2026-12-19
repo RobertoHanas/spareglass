@@ -271,3 +271,26 @@ test('screen errors are logged on the Mac, and the service worker is served', as
     assert.match(sw.headers.get('content-type'), /javascript/);
   } finally { await app.close(); }
 });
+
+test('installed apps start signed in: the page puts the token in the manifest link and a cookie', async () => {
+  const { readCookie } = await import('../src/app.js');
+  assert.equal(readCookie('a=1; sg_t=abc%20d; b=2', 'sg_t'), 'abc d');
+  assert.equal(readCookie('', 'sg_t'), null);
+  const { app, base } = await boot();
+  try {
+    const r1 = await fetch(base + '/?t=secret&mode=tv');
+    const html = await r1.text();
+    assert.match(html, /href="manifest\.webmanifest\?t=secret&amp;mode=tv"/);
+    assert.match(r1.headers.get('set-cookie'), /^sg_t=secret; Max-Age=31536000; Path=\/; SameSite=Lax/);
+
+    const r2 = await fetch(base + '/', { headers: { Cookie: 'sg_t=secret' } });
+    assert.match(await r2.text(), /manifest\.webmanifest\?t=secret"/, 'a launch without ?t= still gets the token from the cookie');
+
+    const r3 = await fetch(base + '/?t=wrong', { headers: { Cookie: 'sg_t=nope' } });
+    assert.match(await r3.text(), /href="manifest\.webmanifest"/);
+    assert.equal(r3.headers.get('set-cookie'), null);
+
+    const m = await (await fetch(base + '/manifest.webmanifest?t=secret&mode=tv')).json();
+    assert.equal(m.start_url, './?t=secret&mode=tv');
+  } finally { await app.close(); }
+});
