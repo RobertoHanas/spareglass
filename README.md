@@ -73,6 +73,8 @@ After changing `.env` or `config.json`, double-click **Start Glance.command** or
 
 `.env`, `config.json` and `data/` (token, settings, history) are git-ignored, so your keys and choices never end up in the repo.
 
+**Updating:** run Glance straight from your clone. To update, `git pull`, then double-click **Start Glance.command** (or run the `launchctl kickstart` line above). Your `.env`, `config.json` and `data/` aren't touched by updates, so screens keep their token and settings.
+
 ---
 
 ## 2. Agent Watcher
