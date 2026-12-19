@@ -943,7 +943,14 @@
       var on = pageAllowed(g[0], g[0]);
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
     });
-    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div></div>';
+    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
+    var ab = d.about || {};
+    if (ab.name) {
+      // AGPL-3.0 section 13: people using Spareglass over the network can get its source.
+      h += '<div class="about">' + esc(ab.name) + (ab.version ? ' ' + esc(ab.version) : '') + ' · ' + esc(ab.license || '') +
+        (ab.source ? ' · <a href="' + esc(ab.source) + '" target="_blank" rel="noopener">Source code</a>' : '') + '</div>';
+    }
+    h += '</div>';
     $('sheet').innerHTML = h;
     $('sheet').hidden = false;
   }

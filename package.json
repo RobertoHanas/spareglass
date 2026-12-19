@@ -18,7 +18,7 @@
     "install-hooks": "node scripts/install-hooks.mjs",
     "uninstall-hooks": "node scripts/install-hooks.mjs --uninstall"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "keywords": [
     "dashboard",
     "claude-code",
@@ -29,5 +29,10 @@
     "macos",
     "macro-pad",
     "agents"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobertoHanas/spareglass.git"
+  },
+  "homepage": "https://github.com/RobertoHanas/spareglass"
 }

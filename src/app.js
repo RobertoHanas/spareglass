@@ -5,6 +5,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readFileSync } from 'node:fs';
 import { UsageCollector } from './usage.js';
 import { PosthogService } from './posthog.js';
 import { collectSystem } from './system.js';
@@ -28,6 +29,17 @@ const TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
+
+// Name, version, license and source link, shown in Options on every screen
+// (the AGPL asks that people using the software over a network can get its source).
+// Set "sourceUrl" in config.json if you run a modified copy from your own repo.
+export function aboutInfo(root, sourceUrl) {
+  let pkg = {};
+  try { pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { /* defaults */ }
+  const repo = typeof pkg.repository === 'string' ? pkg.repository : (pkg.repository && pkg.repository.url) || '';
+  const source = sourceUrl || repo.replace(/^git\+/, '').replace(/\.git$/, '') || null;
+  return { name: 'Spareglass', version: pkg.version || null, license: pkg.license || 'AGPL-3.0-only', source };
+}
 
 export function readCookie(header, name) {
   for (const part of String(header || '').split(';')) {
@@ -117,6 +129,7 @@ export function createApp(config, deps = {}) {
   const publicDir = deps.publicDir || path.join(config.root, 'public');
   const log = deps.log || ((...a) => console.log(new Date().toISOString(), ...a));
   const run = deps.run || execFileP;
+  const about = aboutInfo(config.root, config.sourceUrl);
 
   const events = deps.events || new EventHub();
   const settingsStore = deps.settingsStore || new JsonStore(path.join(dataDir, 'settings.json'), DEFAULT_SETTINGS);
@@ -220,6 +233,7 @@ export function createApp(config, deps = {}) {
     let system = null;
     try { system = await getSystem(); } catch (e) { system = { error: e.message }; }
     return {
+      about,
       serverTime: Date.now(),
       generatedAt: state.generatedAt,
       refreshSeconds: config.refreshSeconds,

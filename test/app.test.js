@@ -294,3 +294,17 @@ test('installed apps start signed in: the page puts the token in the manifest li
     assert.equal(m.start_url, './?t=secret&mode=tv');
   } finally { await app.close(); }
 });
+
+test('every screen gets the name, license and source link (AGPL section 13)', async () => {
+  const { aboutInfo } = await import('../src/app.js');
+  const a = aboutInfo(ROOT);
+  assert.equal(a.license, 'AGPL-3.0-only');
+  assert.equal(a.source, 'https://github.com/RobertoHanas/spareglass');
+  assert.equal(aboutInfo(ROOT, 'https://example.com/my-fork').source, 'https://example.com/my-fork');
+  const { app, base } = await boot();
+  try {
+    const d = await (await fetch(base + '/api/data', { headers: { 'X-Spareglass-Token': 'secret' } })).json();
+    assert.equal(d.about.name, 'Spareglass');
+    assert.equal(d.about.license, 'AGPL-3.0-only');
+  } finally { await app.close(); }
+});

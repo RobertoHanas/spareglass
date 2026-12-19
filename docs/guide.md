@@ -245,3 +245,7 @@ tizen/                 Samsung TV app
 demo/run.mjs           demo mode with made-up data (npm run demo)
 test/                  node:test suites
 ```
+
+## License
+
+AGPL-3.0-only, see [LICENSE](../LICENSE). Options on every screen shows the version, the license and a link to the source code. If you run a modified copy that other people use, point that link at your own source with `"sourceUrl": "https://github.com/you/your-fork"` in `config.json`.

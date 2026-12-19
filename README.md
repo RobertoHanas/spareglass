@@ -101,4 +101,6 @@ Issues and pull requests are welcome. Run `npm test` before sending a change. Co
 
 ## License
 
-[MIT](LICENSE)
+Copyright (C) 2026 Spareglass contributors.
+
+Spareglass is free software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You can use, change and share it. If you give others a modified version, or let others use a modified version over a network, you have to make your modified source available to them under the same license. Running it unchanged for yourself asks nothing of you.

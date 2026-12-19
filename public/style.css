@@ -480,3 +480,6 @@ body.night .gear { opacity: 0.6; }
   .gear { top: 10px; right: auto; left: 10px; }
 }
 body.tv .gear { top: 14px; right: 18px; left: auto; bottom: auto; }
+
+.about { margin: 28px 0 8px; color: var(--faint); font-size: 13px; }
+.about a { color: var(--dim); }
