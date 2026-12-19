@@ -1,0 +1,1435 @@
+/* Glance client. ES2017, no optional chaining or object spread, flexbox only,
+   so it runs on 2018-era Android browsers and Samsung Tizen TVs. */
+(function () {
+  'use strict';
+
+  var POLL_MS = 30000;
+  var ROTATE_MS = 15000;
+  var PAUSE_AFTER_TOUCH = 60000;
+  var SHIFT_MS = 120000;
+  var NIGHT_FROM = 23, NIGHT_TO = 7;
+  var TV_ROTATE_MS = 30000;
+  var SECTIONS = [
+    { id: 'now', name: 'Now', keys: ['focus', 'agents', 'tokens', 'costs'] },
+    { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
+    { id: 'business', name: 'Business', keys: ['business'] },
+    { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
+    { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
+  ];
+  var SECTION_OF = {};
+  SECTIONS.forEach(function (sec, i) { sec.keys.forEach(function (k) { SECTION_OF[k] = i; }); });
+
+  var qs = parseQuery(location.search);
+  var store = safeStorage();
+  var token = qs.t || store.get('glance.token');
+  // A page served by Glance talks to the server it came from: that address
+  // demonstrably works on this device. A saved server address is only used
+  // where the page is not served by Glance (the Tizen TV app) or with ?server=.
+  var servedByGlance = /^https?:$/.test(location.protocol);
+  var base = (qs.server || (servedByGlance ? '' : store.get('glance.server')) || '').replace(/\/+$/, '');
+  if (servedByGlance && !qs.server) store.del('glance.server');
+  if (qs.t) store.set('glance.token', qs.t);
+  if (qs.server) store.set('glance.server', qs.server);
+  if (qs.mode) store.set('glance.mode', qs.mode);
+  if (qs.pages) store.set('glance.pages', qs.pages === 'all' ? '' : qs.pages);
+  var mode = qs.mode || store.get('glance.mode') || '';
+
+  var prefs = loadPrefs();
+  var $ = function (id) { return document.getElementById(id); };
+  var state = {
+    data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
+    macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
+    dashProject: null, dashLists: {}, dashLoading: {},
+  };
+
+  // ---------- utilities ----------
+  function parseQuery(s) {
+    var out = {};
+    s.replace(/^\?/, '').split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('=');
+      var k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i));
+      out[k] = i < 0 ? '' : decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' '));
+    });
+    return out;
+  }
+  function safeStorage() {
+    return {
+      get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+      del: function (k) { try { window.localStorage.removeItem(k); } catch (e) { /* private mode */ } },
+    };
+  }
+  function loadPrefs() {
+    var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true };
+    try { var p = JSON.parse(store.get('glance.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
+    return d;
+  }
+  function savePrefs() { store.set('glance.prefs', JSON.stringify(prefs)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function hm(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function fmt(n) {
+    n = Number(n) || 0;
+    var a = Math.abs(n);
+    if (a >= 1e9) return (n / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'B';
+    if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+    if (a >= 1e4) return (n / 1e3).toFixed(0) + 'k';
+    if (a >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+    return String(Math.round(n * 100) / 100);
+  }
+  function money(n, cur) {
+    n = Number(n) || 0;
+    var sym = { EUR: '€', USD: '$', GBP: '£' }[cur || 'USD'] || (cur + ' ');
+    var v = n >= 100000 ? fmt(n) : (n >= 100 ? group(Math.round(n)) : n.toFixed(2));
+    return sym + v;
+  }
+  function group(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function dur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h ? h + 'h ' + pad(m) + 'm' : m + 'm';
+  }
+  function ago(ts) {
+    var s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 60) return 'now';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    return Math.floor(s / 3600) + 'h ago';
+  }
+  function mmss(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return Math.floor(s / 60) + ':' + pad(s % 60);
+  }
+  function delta(now, prev) {
+    if (prev == null) return '';
+    if (!prev) return now ? '<span class="delta up">new</span>' : '';
+    var p = Math.round(((now - prev) / prev) * 100);
+    return '<span class="delta ' + (p >= 0 ? 'up' : 'down') + '">' + (p >= 0 ? '▲' : '▼') + ' ' + Math.abs(p) + '%</span>';
+  }
+  function shortModel(m) { return String(m || '').replace(/^claude-/, '').replace(/-\d{8}$/, ''); }
+  function shortDate(k) { var p = String(k).split('-'); return p.length === 3 ? Number(p[2]) + '.' + Number(p[1]) + '.' : k; }
+  function stat(v, k) { return '<div class="stat"><b>' + esc(v) + '</b><i>' + esc(k) + '</i></div>'; }
+
+  function spark(values, color, caption, cls) {
+    var w = 300, h = 60, n = values.length;
+    if (!n) return '';
+    var max = Math.max.apply(null, values.concat([1]));
+    var min = cls ? Math.min.apply(null, values) : 0; // tickers scale to their own range
+    var pts = values.map(function (v, i) {
+      var x = n === 1 ? w : (i / (n - 1)) * w;
+      var y = h - 4 - ((v - min) / (max - min || 1)) * (h - 10);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    });
+    var last = pts[pts.length - 1].split(',');
+    var svg = '<svg class="' + (cls || 'spark') + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<polygon points="0,' + h + ' ' + pts.join(' ') + ' ' + w + ',' + h + '" fill="' + color + '" opacity="0.12"/>' +
+      '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + color + '" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>' +
+      '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="3" fill="' + color + '"/></svg>';
+    if (caption) svg += '<div class="spark-caption"><span>' + esc(caption[0]) + '</span><span>' + esc(caption[1]) + '</span></div>';
+    return svg;
+  }
+
+  // ---------- page: tokens ----------
+  function renderTokens(t, errors) {
+    if (!t) {
+      return '<div class="card"><div class="label">Agent tokens</div><div class="muted">' +
+        esc(errors && errors.tokens ? errors.tokens : 'Waiting for data…') + '</div></div>';
+    }
+    var today = t.today, src = t.bySource || {};
+    var SRC = [['claude', 'Claude', 'var(--claude)'], ['codex', 'Codex', 'var(--codex)'], ['antigravity', 'Antigravity', 'var(--good)']];
+    var present = SRC.filter(function (x) { return src[x[0]] && src[x[0]].total; });
+    var sum = present.reduce(function (a, x) { return a + src[x[0]].total; }, 0) || 1;
+    var days = t.byDay || [];
+    var h = '<div class="card"><div class="label">Agent tokens · today' +
+      (t.lastActivity ? '<span class="meta">active ' + hm(t.lastActivity) + '</span>' : '') + '</div>';
+    h += '<div class="hero"><span class="big">' + fmt(today.total) + '</span><span class="unit">' + money(today.cost, 'USD') + ' est.</span></div>';
+    h += '<div class="row">' + stat(fmt(today.input), 'in') + stat(fmt(today.output), 'out') +
+      stat(fmt(today.cacheRead), 'cache rd') + stat(fmt(today.cacheWrite), 'cache wr') +
+      stat(fmt(t.week.total), '7 days') + stat(money(t.week.cost, 'USD'), '7d cost') + '</div>';
+    if (present.length) {
+      h += '<div class="split">' + present.map(function (x) {
+        return '<div style="width:' + (src[x[0]].total / sum * 100) + '%;background:' + x[2] + '"></div>';
+      }).join('') + '</div><div class="legend">' + present.map(function (x) {
+        return '<span style="color:' + x[2] + '">' + x[1] + ' ' + fmt(src[x[0]].total) + ' · ' + money(src[x[0]].cost, 'USD') + '</span>';
+      }).join('') + '</div>';
+    }
+    var act = t.activity || {};
+    var actNames = { cursor: 'Cursor', grok: 'Grok' };
+    var actText = Object.keys(act).filter(function (k) { return act[k].sessions; }).map(function (k) {
+      return (actNames[k] || k) + ' ' + act[k].sessions + (act[k].sessions === 1 ? ' session' : ' sessions') + ' · ' + fmt(act[k].turns) + ' turns';
+    });
+    if (actText.length) h += '<div class="actline">' + esc(actText.join('   ')) + '<span> today, no token data locally</span></div>';
+    h += spark(days.map(function (d) { return d.total; }), '#e7926a', days.length ? [shortDate(days[0].date), 'today'] : null);
+    var models = (t.byModel || []).slice(0, 3);
+    if (models.length) {
+      var top = models[0].total || 1;
+      h += '<div class="list">';
+      models.forEach(function (m) {
+        h += '<div class="item"><span class="name">' + esc(shortModel(m.model)) + '</span><span class="val">' +
+          fmt(m.total) + ' · ' + (m.priced === false ? 'no price' : money(m.cost, 'USD')) + '</span></div><div class="bar" style="width:' + (m.total / top * 100) + '%"></div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  // ---------- page: analytics ----------
+  function renderProject(p) {
+    var h = '<div class="card"><div class="label">' + esc(p.name);
+    if (p.error) return h + '</div><div class="error">' + esc(p.error) + '</div></div>';
+    h += '<span class="live">' + p.live + ' live</span></div>';
+    h += '<div class="hero"><span class="big">' + fmt(p.today.visitors) + '</span><span class="unit">visitors</span>' +
+      delta(p.today.visitors, p.yesterday.visitors) + '</div>';
+    h += '<div class="row">' + stat(fmt(p.today.pageviews), 'pageviews') + stat(fmt(p.yesterday.visitors), 'yesterday') + '</div>';
+    if (p.events && p.events.length) {
+      h += '<div class="chips">';
+      p.events.forEach(function (e) {
+        h += '<span class="chip">' + esc(e.name) + ' <b>' + fmt(e.today) + '</b><em>/ ' + fmt(e.yesterday) + '</em></span>';
+      });
+      h += '</div>';
+    }
+    var s = p.series || [];
+    h += spark(s.map(function (d) { return d.visitors; }), '#7cc4ff', s.length ? [shortDate(s[0].date), 'today'] : null);
+    var pages = (p.topPages || []).slice(0, mode === 'tv' ? 5 : 3);
+    if (pages.length) {
+      var top = pages[0].views || 1;
+      h += '<div class="list">';
+      pages.forEach(function (pg) {
+        h += '<div class="item"><span class="name">' + esc(pg.path) + '</span><span class="val">' + fmt(pg.views) +
+          '</span></div><div class="bar" style="width:' + (pg.views / top * 100) + '%;background:var(--good)"></div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function renderPosthogEmpty(errors) {
+    var msg = errors && errors.posthog ? errors.posthog :
+      'Add POSTHOG_PERSONAL_API_KEY and a project id to .env on the Mac to show analytics here.';
+    return '<div class="card"><div class="label">Analytics</div><div class="muted">' + esc(msg) + '</div></div>';
+  }
+
+  // ---------- page: PostHog dashboards ----------
+  var TILE_COLORS = ['#7cc4ff', '#5fd39a', '#e7926a', '#b79cff'];
+  function renderDashTile(t) {
+    var h = '<div class="dtile"><div class="dname">' + esc(t.name) + '</div>';
+    if (t.kind === 'number') {
+      h += '<div class="dval">' + esc(fmt(t.value)) + (t.unit ? '<span class="dunit">' + esc(t.unit) + '</span>' : '') + '</div>';
+    } else if (t.kind === 'trend') {
+      var s0 = t.series[0];
+      h += '<div class="dval">' + esc(fmt(s0.total)) + '<span class="dunit">' + (t.series.length > 1 ? esc(s0.label) : 'total') +
+        (s0.lastValue != null ? ' · latest ' + esc(fmt(s0.lastValue)) : '') + '</span></div>';
+      h += spark(s0.data, TILE_COLORS[0], null, 'dspark');
+      if (t.series.length > 1) {
+        h += '<div class="dlegend">';
+        t.series.slice(1).forEach(function (s, i) {
+          h += '<span style="color:' + TILE_COLORS[(i + 1) % 4] + '">' + esc(s.label) + ' ' + esc(fmt(s.total)) + '</span>';
+        });
+        h += '</div>';
+      }
+    } else if (t.kind === 'funnel') {
+      var top = (t.steps[0] && t.steps[0].count) || 1;
+      h += '<div class="dval">' + Math.round(t.conversion * 1000) / 10 + '%<span class="dunit">conversion</span></div><div class="dfunnel">';
+      t.steps.forEach(function (st) {
+        h += '<div class="fstep"><div class="fbar" style="width:' + Math.max(2, st.count / top * 100).toFixed(1) + '%"></div>' +
+          '<span class="fname">' + esc(st.name) + '</span><span class="fcount">' + esc(fmt(st.count)) + '</span></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'bars') {
+      var max = (t.items[0] && t.items[0].value) || 1;
+      h += '<div class="list">';
+      t.items.slice(0, 4).forEach(function (it) {
+        h += '<div class="item"><span class="name">' + esc(it.label || '(none)') + '</span><span class="val">' + esc(fmt(it.value)) + '</span></div>' +
+          '<div class="bar" style="width:' + (it.value / max * 100).toFixed(1) + '%"></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'table') {
+      h += '<table class="dtable">';
+      if (t.columns.length) h += '<tr>' + t.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+      t.rows.slice(0, 4).forEach(function (r) { h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+      h += '</table>';
+    } else if (t.kind === 'error') {
+      h += '<div class="error">' + esc(t.error) + '</div>';
+    } else if (t.kind === 'empty') {
+      h += '<div class="muted">No data in this range</div>';
+    } else {
+      h += '<div class="muted">This chart type shows in PostHog only</div>';
+    }
+    return h + '</div>';
+  }
+
+  function renderDashPage(d, tiles, part, parts) {
+    var h = '<div class="card dash"><div class="label">' + esc(d.name) +
+      '<span class="meta">PostHog' + (parts > 1 ? ' · ' + (part + 1) + '/' + parts : '') + '</span></div>';
+    if (d.error) return h + '<div class="error">' + esc(d.error) + '</div></div>';
+    if (!tiles.length) return h + '<div class="muted">This dashboard has no insights.</div></div>';
+    h += '<div class="dgrid">';
+    tiles.forEach(function (t) { h += renderDashTile(t); });
+    return h + '</div></div>';
+  }
+
+  // ---------- pages: ops integrations ----------
+  function opsMissing(title, st, hint) {
+    return '<div class="card"><div class="label">' + esc(title) + '</div><div class="muted">Add ' +
+      st.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env on the Mac' + (hint ? '. ' + esc(hint) : '') + '.</div></div>';
+  }
+  function opsError(title, st) {
+    return '<div class="card"><div class="label">' + esc(title) + '</div><div class="error">' + esc(st.error) + '</div></div>';
+  }
+  function agoDays(iso) {
+    if (!iso) return '';
+    var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+    return d <= 0 ? 'today' : (d === 1 ? 'yesterday' : d + 'd ago');
+  }
+  function stateWord(s) { return String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, function (c) { return c.toUpperCase(); }); }
+
+  function renderSearchProperty(p, through) {
+    var h = '<div class="card"><div class="label">Search · ' + esc(p.name) + '<span class="meta">through ' + esc(shortDate(through || '')) + '</span></div>';
+    if (p.error) return h + '<div class="error">' + esc(p.error) + '</div></div>';
+    h += '<div class="hero"><span class="big">' + fmt(p.d7.clicks) + '</span><span class="unit">clicks 7d</span>' + delta(p.d7.clicks, p.prev7.clicks) + '</div>';
+    h += '<div class="row">' + stat(fmt(p.d7.impressions), 'impr. 7d') + stat(fmt(p.d28.clicks), 'clicks 28d') +
+      stat(fmt(p.d28.impressions), 'impr. 28d') + stat(p.d28.position ? p.d28.position.toFixed(1) : '–', 'avg position') + '</div>';
+    var daily = p.daily || [];
+    h += spark(daily.map(function (d) { return d.clicks; }), '#5fd39a', daily.length ? [shortDate(daily[0].date), 'clicks per day'] : null);
+    if (p.topQueries && p.topQueries.length) {
+      var top = p.topQueries[0].clicks || 1;
+      h += '<div class="list">';
+      p.topQueries.slice(0, mode === 'tv' ? 5 : 4).forEach(function (q) {
+        h += '<div class="item"><span class="name">' + esc(q.query) + '</span><span class="val">' + fmt(q.clicks) + ' · #' + (q.position ? q.position.toFixed(1) : '–') +
+          '</span></div><div class="bar" style="width:' + Math.max(2, q.clicks / top * 100).toFixed(1) + '%;background:var(--good)"></div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function renderApps(ig) {
+    var as = ig.appStore, sp = ig.sparkle;
+    var h = '<div class="card"><div class="label">Apps · releases</div>';
+    if (as) {
+      if (!as.configured) h += '<div class="muted">App Store Connect: add ' + as.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env.</div>';
+      else if (as.error && !as.data) h += '<div class="error">' + esc(as.error) + '</div>';
+      else (as.data.apps || []).forEach(function (a) {
+        h += '<div class="opsrow"><div class="opsname">' + esc(a.name) + (a.live ? ' <em>v' + esc(a.live.version) + ' live</em>' : '') + '</div>';
+        if (a.error) { h += '<div class="error">' + esc(a.error) + '</div></div>'; return; }
+        var dl = a.downloads || {};
+        h += '<div class="row">' +
+          stat(dl.unread ? '–' : fmt(dl.installs), 'installs 7d') + stat(dl.unread ? '–' : fmt(dl.updates), 'updates 7d') +
+          stat(a.rating && a.rating.average ? '★ ' + a.rating.average.toFixed(2) : '–', a.rating && a.rating.count ? a.rating.count + ' ratings' : 'rating') +
+          stat('unread', 'crash-free') + '</div>';
+        if (dl.unread) h += '<div class="sh">' + esc(dl.unread) + '</div>';
+        h += '</div>';
+      });
+    }
+    if (sp && sp.data) {
+      (sp.data.feeds || []).forEach(function (f) {
+        h += '<div class="opsrow"><div class="opsname">Sparkle · ' + esc(f.name) + '</div>';
+        if (f.error) { h += '<div class="error">' + esc(f.error) + '</div></div>'; return; }
+        var c = f.current || {};
+        h += '<div class="row">' + stat(c.version || '–', 'version') + stat(c.build || '–', 'build') +
+          stat(c.date ? agoDays(c.date) : '–', 'published') + stat(f.builds, 'builds listed') + '</div></div>';
+      });
+      var ad = sp.data.adoption;
+      if (ad && !ad.error && ad.people) {
+        var pct = ad.latestShare != null ? Math.round(ad.latestShare * 100) : null;
+        h += '<div class="opsrow"><div class="opsname">Update adoption · ' + ad.days + 'd, ' + fmt(ad.people) + ' people</div>' +
+          '<div class="goal"><div class="goal-bar"><div style="width:' + (pct || 0) + '%;background:var(--good)"></div></div>' +
+          '<div class="goal-text">' + (pct != null ? pct + '% on latest build ' + esc(ad.latestBuild) : 'latest build unknown') + ' · ' +
+          ad.builds.slice(0, 4).map(function (b) { return esc(b.build) + ' ' + Math.round(b.share * 100) + '%'; }).join(' · ') + '</div></div></div>';
+      } else if (ad && ad.error) {
+        h += '<div class="error">Adoption: ' + esc(ad.error) + '</div>';
+      }
+    } else if (sp && sp.error) {
+      h += '<div class="error">' + esc(sp.error) + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function daysClass(n) { return n == null ? '' : (n <= 14 ? 'bad' : (n <= 45 ? 'warn' : 'ok')); }
+  function renderRelease(ig) {
+    var st = ig.release;
+    var h = '<div class="card"><div class="label">Release blockers · Apple</div>';
+    if (!st || !st.data) return h + '<div class="muted">' + esc(st && st.error ? st.error : 'Waiting…') + '</div></div>';
+    var d = st.data;
+    d.dates.forEach(function (x) {
+      var n = x.unread ? x.expectedDaysLeft : x.daysLeft;
+      h += '<div class="relrow ' + daysClass(n) + '"><div class="reldays">' + (n == null ? '?' : n) + '<i>days</i></div><div class="relbody">' +
+        '<div class="opsname">' + esc(x.name) + '</div>';
+      if (x.unread) {
+        h += '<div class="relval">unread' + (x.expected ? ' · expected ~' + esc(x.expected) : '') + '</div>';
+      } else {
+        h += '<div class="relval">' + esc(x.date.slice(0, 10)) + (x.expected ? (x.matchesExpected ? ' · matches expected' : ' · expected ' + esc(x.expected) + ', differs') : '') + '</div>';
+      }
+      h += '<div class="sh">' + esc(x.note ? x.note + ' · ' : '') + esc(x.source) + (x.subject ? ' · ' + esc(x.subject) : '') + '</div></div></div>';
+    });
+    (d.reviews || []).forEach(function (r) {
+      h += '<div class="relrow"><div class="reldays small">' + (/REJECT/.test(r.state || '') ? '✕' : (/READY/.test(r.state || '') ? '✓' : '…')) + '</div><div class="relbody">' +
+        '<div class="opsname">' + esc(r.name) + (r.version ? ' ' + esc(r.version) : '') + '</div><div class="relval">' +
+        esc(r.error ? r.error : (r.state ? stateWord(r.state) : 'No versions')) + '</div><div class="sh">App Store review</div></div></div>';
+    });
+    var ag = d.agreements || {};
+    h += '<div class="relrow ' + (ag.state === 'pending' ? 'bad' : '') + '"><div class="reldays small">' + (ag.state === 'ok' ? '✓' : (ag.state === 'pending' ? '!' : '?')) + '</div><div class="relbody">' +
+      '<div class="opsname">Agreements</div><div class="relval">' + (ag.state === 'ok' ? 'None pending' : (ag.state === 'pending' ? 'Pending: accept in App Store Connect' : 'unread')) +
+      '</div><div class="sh">' + esc(ag.note || 'App Store Connect API') + '</div></div></div>';
+    return h + '</div>';
+  }
+
+  function renderGithub(st) {
+    var h = '<div class="card"><div class="label">GitHub' + (st.data ? '<span class="meta">' + esc(st.data.user) + '</span>' : '') + '</div>';
+    if (!st.data) return h + '<div class="error">' + esc(st.error || 'Waiting…') + '</div></div>';
+    var g = st.data;
+    h += '<div class="row">' + stat(g.openTotal, 'open PRs') + stat(g.reviewRequests.length, 'review requests') + stat(g.failing.length, 'failing checks') + '</div>';
+    function prs(title, list, cls) {
+      if (!list.length) return '';
+      var o = '<div class="opsname ' + (cls || '') + '">' + title + '</div><div class="list">';
+      list.slice(0, 3).forEach(function (p) {
+        o += '<div class="item"><span class="name">' + esc(p.repo.split('/')[1]) + '#' + p.number + ' ' + esc(p.title) + '</span><span class="val">' + esc(agoDays(p.updatedAt)) + '</span></div>';
+      });
+      return o + '</div>';
+    }
+    h += prs('Needs your review', g.reviewRequests) + prs('Failing checks', g.failing, 'badtxt');
+    if (g.openByRepo.length) {
+      h += '<div class="opsname">Open PRs by repo</div><div class="chips">';
+      g.openByRepo.slice(0, 8).forEach(function (r) { h += '<span class="chip">' + esc(r.repo.split('/')[1]) + ' <b>' + r.count + '</b></span>'; });
+      h += '</div>';
+    }
+    var rel = (g.releases || []).filter(function (r) { return r.tag; }).slice(0, mode === 'tv' ? 6 : 4);
+    if (rel.length) {
+      h += '<div class="opsname">Latest releases</div><div class="list">';
+      rel.forEach(function (r) { h += '<div class="item"><span class="name">' + esc(r.repo.split('/')[1]) + '</span><span class="val">' + esc(r.tag) + (r.date ? ' · ' + esc(agoDays(r.date)) : '') + '</span></div>'; });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  // ---------- page: business ----------
+  function tickerValue(t) {
+    if (t.value == null) return '–';
+    if (t.format === 'money') return money(t.value, t.currency);
+    if (t.format === 'percent') return Math.round(t.value * 10) / 10 + '%';
+    return fmt(t.value);
+  }
+  function renderBusiness(tickers) {
+    var h = '<div class="card"><div class="label">Business</div>';
+    if (!tickers || !tickers.length) {
+      return h + '<div class="muted">Add tickers to config.json on the Mac: PostHog events, Stripe MRR and revenue, Supabase row counts, any JSON endpoint or a local script.</div></div>';
+    }
+    h += '<div class="tiles">';
+    tickers.forEach(function (t) {
+      var fresh = t.changedAt && Date.now() - t.changedAt < 10 * 60000 && t.history && t.history.length > 1;
+      h += '<div class="tile' + (fresh ? ' fresh' : '') + '"><div class="tlabel">' + esc(t.label) + '</div>' +
+        '<div class="tval">' + esc(tickerValue(t)) + (t.compare ? delta(t.value, t.compare.value) : '') + '</div>' +
+        '<div class="tsub">' + esc(t.error ? t.error : (t.sub || '')) + (t.compare && !t.error ? ' · ' + esc(t.compare.label) + ' ' + esc(fmt(t.compare.value)) : '') + '</div>' +
+        (t.history && t.history.length > 2 ? spark(t.history, t.error ? '#ffc861' : '#5fd39a', null, 'tspark') : '') + '</div>';
+    });
+    return h + '</div></div>';
+  }
+
+  // ---------- page: costs ----------
+  var SOURCE_INFO = {
+    claude: { name: 'Claude Code', color: 'var(--claude)' },
+    codex: { name: 'Codex', color: 'var(--codex)' },
+    antigravity: { name: 'Gemini · Antigravity', color: 'var(--good)' },
+  };
+  function renderCosts(t) {
+    var h = '<div class="card"><div class="label">Agent costs<span class="meta">estimates at API list prices</span></div>';
+    if (!t) return h + '<div class="muted">Waiting for data…</div></div>';
+    var bs = t.bySource || {}, bw = t.bySourceWeek || {};
+    h += '<div class="hero"><span class="big">' + money(t.today.cost, 'USD') + '</span><span class="unit">today</span>' +
+      '<span class="unit">' + money(t.week.cost, 'USD') + ' · 7 days</span></div>';
+    var keys = Object.keys(SOURCE_INFO).filter(function (k) { return (bw[k] && bw[k].total) || (bs[k] && bs[k].total); });
+    var maxW = Math.max.apply(null, keys.map(function (k) { return bw[k] ? bw[k].cost : 0; }).concat([0.0001]));
+    h += '<div class="costrows">';
+    keys.forEach(function (k) {
+      var d = bs[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
+      h += '<div class="costrow"><div class="costname" style="color:' + SOURCE_INFO[k].color + '">' + SOURCE_INFO[k].name + '</div>' +
+        '<div class="costnums"><span><b>' + money(d.cost, 'USD') + '</b> today · ' + fmt(d.total) + '</span><span><b>' + money(w.cost, 'USD') + '</b> 7d · ' + fmt(w.total) + '</span></div>' +
+        '<div class="bar" style="width:' + Math.max(1, w.cost / maxW * 100).toFixed(1) + '%;background:' + SOURCE_INFO[k].color + '"></div></div>';
+    });
+    h += '</div>';
+    var models = (t.byModelWeek || []).slice(0, mode === 'tv' ? 6 : 4);
+    if (models.length) {
+      h += '<div class="opsname">Top models · 7 days</div><div class="list">';
+      models.forEach(function (m) {
+        h += '<div class="item"><span class="name">' + esc(shortModel(m.model)) + '</span><span class="val">' + fmt(m.total) + ' · ' +
+          (m.priced === false ? 'no price' : money(m.cost, 'USD')) + '</span></div>';
+      });
+      h += '</div>';
+    }
+    var act = t.activity || {};
+    var names = Object.keys(act).filter(function (k) { return act[k].sessions; });
+    h += '<div class="sh">' + (names.length ? names.map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1); }).join(' and ') + ' bill on their own dashboards; no token data locally.' :
+      'Cursor and Grok bill on their own dashboards; no token data locally.') + ' Subscriptions are not per token, so these are API-equivalent values.</div>';
+    return h + '</div>';
+  }
+
+  // ---------- page: agents ----------
+  var STATUS_LABEL = { attention: 'Needs you', working: 'Working', idle: 'Idle', done: 'Done', ended: 'Ended' };
+  var SRC_LABEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' };
+  function mergeSessions(a, tokens) {
+    var live = ((a && a.sessions) || []).slice();
+    var seen = {};
+    live.forEach(function (s) { seen[s.source + '|' + (s.project || '')] = true; });
+    ((tokens && tokens.sessions) || []).forEach(function (p) {
+      var key = p.source + '|' + (p.project || '');
+      if (seen[key]) return;
+      seen[key] = true;
+      var active = Date.now() - p.lastActive < 3 * 60000;
+      live.push({
+        id: 'log:' + p.id, source: p.source, project: p.project || SRC_LABEL[p.source] || p.source, cwd: p.cwd,
+        status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
+        message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
+          (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +
+          (p.model ? ' · ' + shortModel(p.model) : ''),
+      });
+    });
+    return live;
+  }
+  function agentsActive(d) {
+    if (!d) return false;
+    var c = d.agents && d.agents.counts;
+    if (c && (c.attention || c.working)) return true;
+    return ((d.tokens && d.tokens.sessions) || []).some(function (p) { return Date.now() - p.lastActive < 10 * 60000; });
+  }
+
+  function renderAgents(a, settings, tokens) {
+    var sessions = mergeSessions(a, tokens);
+    var counts = (a && a.counts) || {};
+    var away = settings && settings.away;
+    var h = '<div class="card agents"><div class="label">Agents' +
+      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting</span></div>';
+    h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
+      '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
+    if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
+    if (!sessions.length) {
+      h += '<div class="muted">No agent activity in the last 12 hours.</div>';
+      return h + '</div>';
+    }
+    var hooked = ((a && a.sessions) || []).length > 0;
+    h += '<div class="agent-list">';
+    sessions.slice(0, mode === 'tv' ? 5 : 8).forEach(function (s) {
+      h += '<div class="agent st-' + s.status + '"><div class="agent-top"><span class="sdot"></span>' +
+        '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
+        '<span class="aago">' + esc(STATUS_LABEL[s.status] || s.status) + ' · ' + ago(s.updatedAt) + '</span></div>';
+      h += '<div class="amsg">' + esc(s.message) + '</div>';
+      var p = s.pending;
+      if (p) {
+        h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
+        if (p.remote && p.expiresAt > Date.now()) {
+          var k = esc(s.id) + '|' + esc(p.id);
+          h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
+            '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
+            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        } else if (!p.remote) {
+          h += '<div class="phint">Answer in the terminal, or turn on Away mode to answer from here next time.</div>';
+        }
+        h += '</div>';
+      }
+      if (!s.passive) {
+        h += '<div class="aacts"><button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
+          (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
+          '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
+      }
+      h += '</div>';
+    });
+    h += '</div>';
+    if (!hooked) h += '<div class="sh">From logs. Double-click <code>Install Agent Hooks.command</code> on the Mac for "needs you" alerts and Away mode.</div>';
+    return h + '</div>';
+  }
+
+  // ---------- page: macro ----------
+  function renderMacro(pages) {
+    pages = pages || [];
+    if (!pages.length) return '<div class="card"><div class="label">Macro pad</div><div class="muted">Add macro pages in config.json.</div></div>';
+    if (state.macroPage >= pages.length) state.macroPage = 0;
+    var h = '<div class="card macro"><div class="tabs">';
+    pages.forEach(function (p, i) {
+      h += '<button class="tab' + (i === state.macroPage ? ' on' : '') + '" data-macro-page="' + i + '">' + esc(p.name) + '</button>';
+    });
+    h += '</div><div class="pad">';
+    pages[state.macroPage].buttons.forEach(function (b) {
+      h += '<button class="key ' + esc(b.color || '') + '" data-action="' + esc(b.id) + '">' +
+        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') + '<span class="klabel">' + esc(b.label) + '</span></button>';
+    });
+    return h + '</div></div>';
+  }
+
+  // ---------- page: focus ----------
+  var FOCUS = {
+    deep: { word: 'Deep focus', color: '#7cc4ff' },
+    drifting: { word: 'Drifting', color: '#ffc861' },
+    working: { word: 'Working', color: '#5fd39a' },
+    break: { word: 'On a break', color: '#b79cff' },
+    away: { word: 'Away', color: '#7d8794' },
+  };
+  var CAT_COLORS = { development: '#7cc4ff', productivity: '#5fd39a', browse: '#56606c', communication: '#b79cff', entertainment: '#ff7a7a', social: '#ff7a7a', design: '#e7926a' };
+
+  function ring(f, size, withText) {
+    var r = 46, c = 2 * Math.PI * r;
+    var sh = f.shield, blk = f.block;
+    var frac = 1, txt = '', sub = '';
+    if (sh && withText === 'today') {
+      frac = Math.max(0, Math.min(1, (sh.endsAt - Date.now()) / (sh.endsAt - sh.startedAt)));
+      txt = dur(f.deepTodaySec || 0); sub = 'deep today';
+    } else if (sh) {
+      frac = Math.max(0, Math.min(1, (sh.endsAt - Date.now()) / (sh.endsAt - sh.startedAt)));
+      txt = '<tspan data-countdown="' + sh.endsAt + '">' + mmss(sh.endsAt - Date.now()) + '</tspan>'; sub = 'left';
+    } else if (blk) {
+      var el = Date.now() - blk.since;
+      frac = Math.min(1, el / (90 * 60000));
+      txt = dur(el / 1000); sub = 'in block';
+    } else {
+      frac = Math.min(1, (f.deepTodaySec || 0) / (f.goalSec || 1));
+      txt = Math.round(frac * 100) + '%'; sub = 'of goal';
+    }
+    var col = (FOCUS[f.state] || FOCUS.away).color;
+    var h = '<svg class="ring" width="' + size + '" height="' + size + '" viewBox="0 0 100 100">' +
+      '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="#1c2026" stroke-width="5"/>' +
+      '<circle class="ring-arc" cx="50" cy="50" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="5" stroke-linecap="round"' +
+      ' stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - frac)).toFixed(1) + '" transform="rotate(-90 50 50)"' +
+      (sh ? ' data-ring-start="' + sh.startedAt + '" data-ring-end="' + sh.endsAt + '" data-ring-c="' + c.toFixed(1) + '"' : '') + '/>';
+    if (withText !== false) {
+      h += '<text x="50" y="52" text-anchor="middle" class="ring-t">' + txt + '</text>' +
+        '<text x="50" y="66" text-anchor="middle" class="ring-s">' + sub + '</text>';
+    }
+    return h + '</svg>';
+  }
+
+  function timeline(f) {
+    var items = f.timeline || [];
+    var now = Date.now();
+    var d = new Date(now); d.setHours(7, 0, 0, 0);
+    var start = Math.min(d.getTime(), items.length ? items[0].start : now);
+    var span = Math.max(1, now - start);
+    var h = '<div class="tl">';
+    items.forEach(function (w) {
+      var l = (w.start - start) / span * 100, wd = Math.max(0.4, (w.end - w.start) / span * 100);
+      h += '<i style="left:' + l.toFixed(2) + '%;width:' + wd.toFixed(2) + '%;background:' + (CAT_COLORS[w.category] || '#3a424d') + '"></i>';
+    });
+    (f.blocks || []).forEach(function (b) {
+      var l = (b.start - start) / span * 100, wd = Math.max(0.4, (b.end - b.start) / span * 100);
+      h += '<b style="left:' + l.toFixed(2) + '%;width:' + wd.toFixed(2) + '%"></b>';
+    });
+    return h + '</div><div class="spark-caption"><span>' + hm(start) + '</span><span>deep work underlined</span><span>now</span></div>';
+  }
+
+  function focusButtons(f) {
+    var on = f && f.shield;
+    return '<div class="actions">' + (on ? '<button class="btn" data-focus-stop="1">End focus</button>' :
+      '<button class="btn" data-focus-start="25">Focus 25</button><button class="btn" data-focus-start="50">Focus 50</button>' +
+      '<button class="btn" data-focus-start="90">Focus 90</button>') + '</div>';
+  }
+
+  function renderFocus(fs) {
+    var h = '<div class="card focus"><div class="label">Focus · Ikuna</div>';
+    if (!fs || (!fs.focus && fs.error)) {
+      return h + '<div class="muted">' + esc(fs && fs.error ? fs.error : 'Waiting for Ikuna…') + '</div>' + focusButtons(null) + '</div>';
+    }
+    var f = fs.focus;
+    if (!f) return h + '<div class="muted">Waiting for Ikuna…</div></div>';
+    var st = FOCUS[f.state] || FOCUS.away;
+    h += '<div class="focus-hero">' + ring(f, mode === 'tv' ? 150 : 112) + '<div class="fhero-text">' +
+      '<div class="fword" style="color:' + st.color + '">' + st.word + '</div>';
+    if (f.shield) h += '<div class="fsub"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span> left · back at ' + hm(f.shield.endsAt) + '</div>';
+    else if (f.current) h += '<div class="fsub">' + esc(f.current.app) + ' · ' + esc(f.current.category) + ' · ' + dur((Date.now() - f.current.since) / 1000) + '</div>';
+    else if (f.lastActivity) h += '<div class="fsub">Last activity ' + hm(f.lastActivity) + '</div>';
+    h += '</div></div>';
+    var pct = Math.min(100, f.deepTodaySec / (f.goalSec || 1) * 100);
+    h += '<div class="goal"><div class="goal-bar"><div style="width:' + pct.toFixed(1) + '%"></div></div>' +
+      '<div class="goal-text">' + dur(f.deepTodaySec) + ' deep work of ' + dur(f.goalSec) + ' goal</div></div>';
+    h += '<div class="row">' + stat(f.focusScore != null ? f.focusScore : '–', 'focus score') +
+      stat(f.switches15, 'switches 15m') + stat(f.attentionSpanSec != null ? dur(f.attentionSpanSec).replace('0m', '<1m') : '–', 'attention') +
+      stat(dur(f.activeTodaySec), 'active today') + '</div>';
+    h += timeline(f);
+    if (fs.error) h += '<div class="error">' + esc(fs.error) + '</div>';
+    return h + focusButtons(f) + '</div>';
+  }
+
+  function renderTakeover() {
+    var el = $('takeover');
+    var fs = state.data && state.data.focus;
+    var f = fs && fs.focus;
+    var counts = state.data && state.data.agents && state.data.agents.counts;
+    var show = prefs.takeover && mode !== 'tv' && f && (f.state === 'deep' || f.state === 'drifting') && (f.shield || f.block) &&
+      Date.now() > state.peekUntil && pageAllowed('focus') && !(counts && counts.attention);
+    if (!show) { el.hidden = true; return; }
+    var st = FOCUS[f.state];
+    var h = '<div class="to-inner">' + ring(f, 220, 'today') + '<div class="to-text">' +
+      '<div class="to-word" style="color:' + st.color + '">' + st.word + '</div>';
+    if (f.shield) h += '<div class="to-time"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span></div>' +
+      '<div class="to-sub">Back at ' + hm(f.shield.endsAt) + '</div>';
+    else h += '<div class="to-sub">In a deep work block since ' + hm(f.block.since) + '</div>';
+    if (f.state === 'drifting') h += '<div class="to-drift">' + f.switches15 + ' switches in 15 min. Back to it?</div>';
+    else if (f.current) h += '<div class="to-sub dim">' + esc(f.current.app) + '</div>';
+    h += '<div class="to-sign">Do not disturb</div>';
+    if (f.shield) h += '<button class="btn small" data-focus-stop="1">End focus</button>';
+    h += '</div></div><div class="to-clock" id="to-clock"></div>';
+    el.innerHTML = h;
+    el.hidden = false;
+  }
+
+  // ---------- page: mac ----------
+  function renderMac(d) {
+    var s = d.system || {};
+    var h = '<div class="card"><div class="label">' + esc(s.host || 'Mac') + '</div>';
+    var b = s.battery;
+    h += '<div class="hero"><span class="big">' + (b ? b.percent + '%' : 'AC') + '</span><span class="unit">' +
+      (b ? (b.charging ? 'charging' : 'on battery') : 'power') + '</span></div>';
+    var up = s.uptimeSec || 0;
+    h += '<div class="row">' +
+      stat(s.load != null ? s.load.toFixed(1) + ' / ' + s.cpus : '-', 'load') +
+      stat(s.memUsedPct != null ? s.memUsedPct + '%' : '-', 'memory') +
+      stat(Math.floor(up / 86400) + 'd ' + Math.floor((up % 86400) / 3600) + 'h', 'uptime') +
+      stat(d.generatedAt ? hm(d.generatedAt) : '-', 'data at') + '</div>';
+    h += '<div class="actions">';
+    (d.actions || []).forEach(function (a) {
+      h += '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
+    });
+    h += '<button class="btn" data-refresh="1">Refresh now</button><button class="btn" data-open-sheet="1">Screen options</button></div>';
+    return h + '</div>';
+  }
+
+  // ---------- page registry ----------
+  function allowedList() {
+    var raw = store.get('glance.pages');
+    if (!raw) return null;
+    return raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function pageAllowed(id, group) {
+    var list = allowedList();
+    if (!list) return !(mode === 'tv' && id === 'macro');
+    return list.indexOf(id) >= 0 || (group && list.indexOf(group) >= 0);
+  }
+
+  function buildPages(d) {
+    var pages = [];
+    function add(id, group, html) {
+      if (!pageAllowed(id, group)) return;
+      var sec = SECTION_OF[group || id];
+      pages.push({ id: id, html: html, section: sec == null ? 0 : sec, order: pages.length });
+    }
+    add('tokens', null, renderTokens(d.tokens, d.errors));
+    add('costs', null, renderCosts(d.tokens));
+    var ph = d.posthog;
+    if (ph && ph.configured && ph.projects.length) {
+      ph.projects.forEach(function (p) { add('ph-' + p.id, 'analytics', renderProject(p)); });
+    } else {
+      add('ph-none', 'analytics', renderPosthogEmpty(d.errors));
+    }
+    if (ph && ph.dashboards) {
+      var per = mode === 'tv' ? 6 : 4;
+      ph.dashboards.forEach(function (db) {
+        var tiles = db.tiles || [];
+        var parts = Math.max(1, Math.ceil(tiles.length / per));
+        for (var i = 0; i < parts; i++) {
+          add('dash-' + db.projectId + '-' + db.id + '-' + i, 'dashboards', renderDashPage(db, tiles.slice(i * per, (i + 1) * per), i, parts));
+        }
+      });
+    }
+    add('business', null, renderBusiness(d.tickers));
+    var ig = d.integrations || {};
+    if (ig.searchConsole) {
+      var sc = ig.searchConsole;
+      if (!sc.configured) add('search-0', 'search', opsMissing('Search Console', sc, 'Point it at the service account JSON key'));
+      else if (!sc.data) add('search-0', 'search', opsError('Search Console', sc));
+      else sc.data.properties.forEach(function (p, i) { add('search-' + i, 'search', renderSearchProperty(p, sc.data.through)); });
+    }
+    if (ig.appStore || ig.sparkle) add('apps', null, renderApps(ig));
+    if (ig.release) add('release', null, renderRelease(ig));
+    if (ig.github) add('github', null, ig.github.configured ? renderGithub(ig.github) : opsMissing('GitHub', ig.github, 'A fine-grained token with read access to pull requests and contents'));
+    if (d.focus) add('focus', null, renderFocus(d.focus));
+    add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
+    add('macro', null, renderMacro(d.macro));
+    add('mac', null, renderMac(d));
+    if (!pages.length) pages.push({ id: 'tokens', html: renderTokens(d.tokens, d.errors), section: 0, order: 0 });
+    pages.sort(function (a, b) { return (a.section - b.section) || (a.order - b.order); });
+    return pages;
+  }
+
+  function render() {
+    var d = state.data;
+    if (!d) return;
+    var currentId = state.pageIds[state.page];
+    var pages = buildPages(d);
+    state.allPages = pages;
+    var secs = [];
+    pages.forEach(function (p) { if (secs.indexOf(p.section) < 0) secs.push(p.section); });
+    state.sectionsPresent = secs;
+    if (mode === 'tv') {
+      if (secs.indexOf(state.tvSection) < 0) state.tvSection = secs[0];
+      pages = pages.filter(function (p) { return p.section === state.tvSection; });
+    }
+    state.pageIds = pages.map(function (p) { return p.id; });
+    state.pageSections = pages.map(function (p) { return p.section; });
+    var idx = currentId ? state.pageIds.indexOf(currentId) : -1;
+    state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
+    var n = pages.length;
+    $('pages').className = n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1');
+    $('pages').innerHTML = pages.map(function (p, i) {
+      return '<section class="page' + (i === state.page ? ' active' : '') + '" data-page-id="' + p.id + '">' + p.html + '</section>';
+    }).join('');
+    renderSections();
+    renderDots();
+    renderBadges();
+    renderMarquee();
+    renderTakeover();
+    if (state.sheet) renderSheet();
+  }
+
+  function currentSection() {
+    return mode === 'tv' ? state.tvSection : state.pageSections[state.page];
+  }
+
+  function renderSections() {
+    var cur = currentSection();
+    var secs = state.sectionsPresent || [];
+    if (secs.length < 2) { $('sections').innerHTML = ''; return; }
+    $('sections').innerHTML = secs.map(function (i) {
+      return '<button class="sec' + (i === cur ? ' on' : '') + '" data-section="' + i + '">' + SECTIONS[i].name + '</button>';
+    }).join('');
+  }
+
+  function goSection(i) {
+    if (mode === 'tv') { state.tvSection = i; state.page = 0; render(); return; }
+    var j = state.pageSections.indexOf(i);
+    if (j >= 0) setPage(j);
+  }
+
+  function renderDots() {
+    var h = '', cur = state.pageSections[state.page];
+    for (var i = 0; i < state.pageIds.length; i++) {
+      if (mode !== 'tv' && state.pageSections[i] !== cur) continue;
+      h += '<span class="' + (i === state.page ? 'on' : '') + '" data-dot="' + i + '"></span>';
+    }
+    $('dots').innerHTML = h;
+  }
+
+  function setPage(i) {
+    var n = state.pageIds.length;
+    if (!n) return;
+    state.page = (i + n) % n;
+    var els = document.querySelectorAll('.page');
+    for (var k = 0; k < els.length; k++) els[k].className = 'page' + (k === state.page ? ' active' : '');
+    renderDots();
+    renderSections();
+  }
+  function goTo(id) {
+    var i = state.pageIds.indexOf(id);
+    if (i >= 0) return setPage(i);
+    if (mode === 'tv' && state.allPages) {
+      var p = state.allPages.filter(function (x) { return x.id === id; })[0];
+      if (p) { state.tvSection = p.section; state.tvSwitchAt = Date.now() + TV_ROTATE_MS * 2; render(); }
+    }
+  }
+
+  function rotate() {
+    if (state.sheet || Date.now() < state.pausedUntil) return;
+    if (mode === 'tv') {
+      var secs = (state.sectionsPresent || []).filter(function (i) { return SECTIONS[i].id !== 'control'; });
+      if (secs.length < 2) return;
+      if (!state.tvSwitchAt || Date.now() >= state.tvSwitchAt) {
+        state.tvSwitchAt = Date.now() + TV_ROTATE_MS;
+        var k = secs.indexOf(state.tvSection);
+        if (state.tvSwitchedOnce) { state.tvSection = secs[(k + 1) % secs.length]; render(); }
+        state.tvSwitchedOnce = true;
+      }
+      return;
+    }
+    var n = state.pageIds.length;
+    var agentsOn = agentsActive(state.data);
+    for (var step = 1; step <= n; step++) {
+      var j = (state.page + step) % n;
+      var id = state.pageIds[j];
+      if (SECTIONS[state.pageSections[j]].id === 'control') continue;
+      if (id === 'agents' && !agentsOn) continue;
+      setPage(j);
+      return;
+    }
+  }
+
+  function renderBadges() {
+    var d = state.data, h = '';
+    var c = d && d.agents && d.agents.counts;
+    if (c && c.attention) h += '<span class="pill warn" data-goto="agents">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
+    else if (c && c.working) h += '<span class="pill" data-goto="agents">' + c.working + ' working</span>';
+    var f = d && d.focus && d.focus.focus;
+    if (f && f.shield) h += '<span class="pill focus" data-goto="focus">◑ <span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span></span>';
+    $('badges').innerHTML = h;
+  }
+
+  function renderMarquee() {
+    var el = $('marquee');
+    var t = state.data && state.data.tickers;
+    if (mode !== 'tv' || !prefs.marquee || !t || !t.length) { el.hidden = true; document.body.classList.remove('has-marquee'); return; }
+    var items = t.map(function (x) {
+      return '<span class="mq"><b>' + esc(x.label) + '</b> ' + esc(tickerValue(x)) + (x.compare ? ' ' + delta(x.value, x.compare.value) : '') + '</span>';
+    }).join('');
+    var key = items;
+    if (el.getAttribute('data-key') !== key) {
+      el.innerHTML = '<div class="mq-track">' + items + items + '</div>';
+      el.setAttribute('data-key', key);
+    }
+    el.hidden = false;
+    document.body.classList.add('has-marquee');
+  }
+
+  // ---------- options sheet ----------
+  function toggleRow(label, on, attr, hint) {
+    return '<div class="srow"><div><div class="sl">' + esc(label) + '</div>' + (hint ? '<div class="sh">' + esc(hint) + '</div>' : '') + '</div>' +
+      '<button class="toggle' + (on ? ' on' : '') + '" ' + attr + '><span class="knob"></span></button></div>';
+  }
+  function chips(label, current, values, key, labels) {
+    var h = '<div class="srow"><div class="sl">' + esc(label) + '</div><div class="schips">';
+    values.forEach(function (v, i) {
+      h += '<button class="schip' + (String(current) === String(v) ? ' on' : '') + '" data-setting-value="' + key + '|' + esc(v) + '">' + esc(labels ? labels[i] : v) + '</button>';
+    });
+    return h + '</div></div>';
+  }
+  function renderSheet() {
+    var d = state.data || {};
+    var s = d.settings || {};
+    var h = '<div class="sheet-inner"><div class="sheet-head"><span>Options</span><button class="btn small" data-close-sheet="1">Done</button></div>';
+    h += '<div class="sgroup">Screen</div>';
+    h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
+    if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
+      h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
+        'On the Mac, double-click "Enable HTTPS.command" and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
+    }
+    if (canFullscreen()) {
+      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
+        '<button class="btn small" data-fullscreen="1">' + (document.fullscreenElement || document.webkitFullscreenElement ? 'Exit' : 'Enter') + '</button></div>';
+    } else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
+      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">On iPhone: Share > Add to Home Screen, then open Glance from that icon</div></div></div>';
+    }
+    h += '<div class="sgroup">Agent Watcher · every screen</div>';
+    h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
+    h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
+    h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
+    h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
+    h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp'], 'agentApp');
+    h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
+    h += renderPosthogOptions(d);
+    h += '<div class="sgroup">This screen</div>';
+    h += toggleRow('Sound when an agent needs you', prefs.sound, 'data-pref="sound"');
+    h += toggleRow('Sound when an agent finishes', prefs.soundDone, 'data-pref="soundDone"');
+    h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
+    h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
+    h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
+    h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
+    if (mode === 'tv') h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
+    h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
+    var groups = [['tokens', 'Tokens'], ['costs', 'Costs'], ['analytics', 'Analytics'], ['dashboards', 'Dashboards'], ['business', 'Business'],
+      ['search', 'Search Console'], ['apps', 'Apps'], ['release', 'Release'], ['github', 'GitHub'], ['focus', 'Focus'], ['agents', 'Agents'], ['macro', 'Macro pad'], ['mac', 'Mac']];
+    groups.forEach(function (g) {
+      var on = pageAllowed(g[0], g[0]);
+      h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
+    });
+    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div></div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
+  }
+  function renderPosthogOptions(d) {
+    var ph = d.posthog;
+    if (!ph || !ph.configured) return '';
+    var h = '<div class="sgroup">PostHog projects · every screen</div>';
+    var sel = ph.selectedIds || [];
+    if (ph.available && ph.available.length) {
+      h += '<div class="schips wrap">';
+      ph.available.forEach(function (p) {
+        h += '<button class="schip' + (sel.indexOf(p.id) >= 0 ? ' on' : '') + '" data-ph-project="' + esc(p.id) + '">' + esc(p.name) +
+          (p.hasEvents ? '' : ' <em>no events</em>') + '</button>';
+      });
+      h += '</div>';
+    } else {
+      h += '<div class="sh">' + esc(ph.discoveryError || 'Could not list projects. Give the API key the "Project: Read" scope.') + '</div>';
+    }
+    h += '<div class="sgroup">PostHog dashboards · every screen (up to 4)</div>';
+    var browse = state.dashProject || sel[0] || (ph.available && ph.available[0] && ph.available[0].id);
+    if (ph.available && ph.available.length) {
+      h += '<div class="schips wrap">';
+      ph.available.forEach(function (p) {
+        h += '<button class="schip small' + (p.id === browse ? ' on' : '') + '" data-ph-browse="' + esc(p.id) + '">' + esc(p.name) + '</button>';
+      });
+      h += '</div>';
+    }
+    var chosen = ph.selectedDashboards || [];
+    var list = state.dashLists[browse];
+    if (!browse) return h;
+    if (!list) {
+      loadDashList(browse);
+      return h + '<div class="sh">Loading dashboards…</div>';
+    }
+    if (list.error) return h + '<div class="error">' + esc(list.error) + '</div>';
+    h += '<div class="schips wrap">';
+    list.forEach(function (db) {
+      var on = chosen.some(function (c) { return c.project === browse && c.id === db.id; });
+      h += '<button class="schip' + (on ? ' on' : '') + '" data-ph-dash="' + esc(browse) + '|' + esc(db.id) + '">' + (db.pinned ? '★ ' : '') + esc(db.name) + '</button>';
+    });
+    return h + '</div>';
+  }
+
+  function loadDashList(project) {
+    if (state.dashLoading[project]) return;
+    state.dashLoading[project] = true;
+    api('/api/posthog/dashboards?project=' + encodeURIComponent(project)).then(function (r) {
+      state.dashLists[project] = r.dashboards || [];
+    }).catch(function (e) {
+      state.dashLists[project] = { error: e.message };
+    }).then(function () { state.dashLoading[project] = false; if (state.sheet) renderSheet(); });
+  }
+
+  function togglePhProject(id) {
+    var ph = state.data.posthog;
+    var sel = (ph.selectedIds || []).slice();
+    var i = sel.indexOf(id);
+    if (i >= 0) sel.splice(i, 1); else sel.push(id);
+    ph.selectedIds = sel;
+    renderSheet();
+    return setSetting('posthogProjects', sel);
+  }
+
+  function togglePhDash(project, id) {
+    var ph = state.data.posthog;
+    var cur = (ph.selectedDashboards || []).slice();
+    var idx = -1;
+    cur.forEach(function (c, k) { if (c.project === project && c.id === id) idx = k; });
+    if (idx >= 0) cur.splice(idx, 1);
+    else {
+      if (cur.length >= 4) { toast({ level: 'error', kind: 'error', title: 'Up to 4 dashboards', body: 'Turn one off first' }); return undefined; }
+      cur.push({ project: project, id: id });
+    }
+    ph.selectedDashboards = cur;
+    renderSheet();
+    return setSetting('posthogDashboards', cur);
+  }
+
+  function canFullscreen() {
+    var el = document.documentElement;
+    return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  }
+  function toggleFullscreen() {
+    var el = document.documentElement;
+    var on = document.fullscreenElement || document.webkitFullscreenElement;
+    try {
+      if (on) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+      else {
+        var p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+        if (p && p.then) p.then(function () {
+          if (screen.orientation && screen.orientation.lock && mode !== 'tv') screen.orientation.lock('landscape').catch(function () {});
+        }).catch(function () {});
+      }
+    } catch (e) { /* not allowed here */ }
+    setTimeout(function () { if (state.sheet) renderSheet(); }, 400);
+  }
+
+  function openSheet() { state.sheet = true; renderSheet(); }
+  function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
+
+  function togglePage(id) {
+    var all = ['tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
+    var i = current.indexOf(id);
+    if (i >= 0) current.splice(i, 1); else current.push(id);
+    if (!current.length) current = ['tokens'];
+    store.set('glance.pages', current.length === all.length ? '' : current.join(','));
+    render();
+  }
+
+  // ---------- alerts: toast, sound, flash ----------
+  function unlockAudio() {
+    if (state.audio) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try { state.audio = new Ctx(); if (state.audio.resume) state.audio.resume(); } catch (e) { state.audio = null; }
+  }
+  function tone(freqs, step, vol) {
+    var ctx = state.audio;
+    if (!ctx) return;
+    var t0 = ctx.currentTime + 0.02;
+    freqs.forEach(function (f, i) {
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + i * step);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + i * step + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * step + step * 1.6);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0 + i * step); o.stop(t0 + i * step + step * 1.8);
+    });
+  }
+  function flash(level) {
+    var el = $('flash');
+    el.className = 'flash ' + level;
+    el.hidden = false;
+    setTimeout(function () { el.hidden = true; }, 2600);
+  }
+  function toast(a) {
+    var el = $('toast');
+    el.className = 'toast ' + a.level;
+    el.setAttribute('data-goto', a.kind === 'agent' ? 'agents' : (a.kind === 'ticker' ? 'business' : 'focus'));
+    el.innerHTML = '<b>' + esc(a.title) + '</b>' + (a.body ? '<span>' + esc(a.body) + '</span>' : '');
+    el.hidden = false;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () { el.hidden = true; }, a.level === 'attention' ? 12000 : 6000);
+  }
+  function onAlert(a) {
+    if (!a || Date.now() - a.at > 60000) return;
+    toast(a);
+    if (a.quiet) return;
+    if (a.level === 'attention') {
+      if (prefs.sound) tone([660, 880, 660, 880], 0.14, 0.25);
+      if (prefs.flash) flash('attention');
+      if (prefs.jump && state.pageIds.indexOf('agents') >= 0 && mode !== 'tv') {
+        state.peekUntil = Date.now() + 120000;
+        goTo('agents'); state.pausedUntil = Date.now() + 120000;
+        renderTakeover();
+      }
+    } else if (a.level === 'done') {
+      if (prefs.soundDone) tone([523, 784], 0.18, 0.18);
+    } else if (a.kind === 'ticker') {
+      if (prefs.soundTicker) tone([784, 988, 1319], 0.09, 0.15);
+      if (prefs.flash) flash('info');
+    }
+  }
+
+  // ---------- status + clock ----------
+  function tick() {
+    var now = new Date();
+    var t = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    $('clock').textContent = t;
+    var tc = $('to-clock'); if (tc) tc.textContent = t;
+    $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    var h = now.getHours();
+    document.body.classList.toggle('night', h >= NIGHT_FROM || h < NIGHT_TO);
+
+    var cds = document.querySelectorAll('[data-countdown]');
+    for (var i = 0; i < cds.length; i++) cds[i].textContent = mmss(Number(cds[i].getAttribute('data-countdown')) - Date.now());
+    var arcs = document.querySelectorAll('[data-ring-end]');
+    for (var j = 0; j < arcs.length; j++) {
+      var s = Number(arcs[j].getAttribute('data-ring-start')), e = Number(arcs[j].getAttribute('data-ring-end')), c = Number(arcs[j].getAttribute('data-ring-c'));
+      var frac = Math.max(0, Math.min(1, (e - Date.now()) / (e - s)));
+      arcs[j].setAttribute('stroke-dashoffset', (c * (1 - frac)).toFixed(1));
+    }
+    if (!$('takeover').hidden && Date.now() < state.peekUntil) $('takeover').hidden = true;
+
+    var st = $('status'), txt = $('status-text');
+    if (state.failing) {
+      st.className = 'offline';
+      txt.textContent = (state.lastOk ? 'Mac offline · last ' + hm(state.lastOk) : 'Mac unreachable') +
+        (state.netError ? ' (' + state.netError + ' · ' + (base || location.host) + ')' : '');
+    } else if (state.renderError) {
+      st.className = 'offline';
+      txt.textContent = 'Screen error: ' + state.renderError;
+    } else if (state.data && state.data.generatedAt) {
+      st.className = state.live ? 'ok live' : 'ok';
+      var next = state.data.generatedAt + state.data.refreshSeconds * 1000;
+      txt.textContent = 'Updated ' + hm(state.data.generatedAt) + ' · next ' + hm(next);
+    }
+  }
+
+  // ---------- network ----------
+  function api(path, method, body) {
+    var opt = { method: method || 'GET', headers: { 'X-Glance-Token': token }, cache: 'no-store' };
+    if (body) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    return fetch(base + path, opt).then(function (r) {
+      if (r.status === 401) { showSetup(); throw new Error('unauthorized'); }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function poll() {
+    return api('/api/data').then(function (d) {
+      state.data = d;
+      state.lastOk = Date.now();
+      state.failing = false;
+      state.netError = '';
+      try { store.set('glance.last', JSON.stringify(d)); } catch (e) { /* quota */ }
+      safeRender();
+      tick();
+    }, function (err) {
+      state.failing = true;
+      state.netError = err && err.message ? String(err.message) : 'network error';
+      tick();
+    });
+  }
+
+  // A bug in one page must not look like the Mac is down: show it, report it
+  // to the Mac's log, and keep the rest of the screen working.
+  function safeRender() {
+    try { render(); state.renderError = ''; }
+    catch (e) {
+      var msg = (e && e.message) || String(e);
+      if (msg !== state.renderError) {
+        state.renderError = msg;
+        try { api('/api/client-error', 'POST', { message: msg, stack: String((e && e.stack) || '').slice(0, 1500), ua: navigator.userAgent }); } catch (e2) { /* ignore */ }
+      }
+    }
+  }
+
+  function connectStream() {
+    if (!window.EventSource) return;
+    var es = new EventSource(base + '/api/stream?t=' + encodeURIComponent(token));
+    function on(type, fn) {
+      es.addEventListener(type, function (ev) {
+        var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+        if (!state.data) return;
+        fn(d);
+        safeRender();
+      });
+    }
+    es.onopen = function () { state.live = true; state.failing = false; tick(); };
+    es.onerror = function () { state.live = false; };
+    on('agents', function (d) { state.data.agents = d; });
+    on('focus', function (d) { state.data.focus = d; });
+    on('tickers', function (d) { state.data.tickers = d; });
+    on('settings', function (d) { state.data.settings = d; });
+    on('integrations', function (d) { state.data.integrations = d; });
+    on('alert', function (a) { onAlert(a); });
+    es.addEventListener('refreshed', function () { poll(); });
+  }
+
+  function showSetup() {
+    $('setup').hidden = false;
+    var form = $('setup-form');
+    if (form.getAttribute('data-wired')) return;
+    form.setAttribute('data-wired', '1');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var raw = String($('setup-input').value || '').trim();
+      var m = raw.match(/[?&]t=([^&#\s]+)/);
+      var t = m ? decodeURIComponent(m[1]) : (/^[\w-]{8,64}$/.test(raw) ? raw : '');
+      var err = $('setup-err');
+      if (!t) { err.textContent = 'That link has no ?t= access token in it.'; err.hidden = false; return; }
+      var origin = '';
+      var o = raw.match(/^(https?:\/\/[^\/?#]+)/);
+      if (o && o[1] !== location.origin) origin = o[1];
+      store.set('glance.token', t);
+      if (origin && !servedByGlance) store.set('glance.server', origin);
+      location.replace((origin || '') + '/?t=' + encodeURIComponent(t) + (mode ? '&mode=' + encodeURIComponent(mode) : ''));
+    });
+  }
+
+  // Lets "Add to Home Screen" carry the token into the icon's start URL.
+  function linkManifest() {
+    var el = $('manifest');
+    if (!el || !token) return;
+    var q = '?t=' + encodeURIComponent(token) + (mode ? '&mode=' + encodeURIComponent(mode) : '');
+    var pages = store.get('glance.pages');
+    if (pages) q += '&pages=' + encodeURIComponent(pages);
+    el.setAttribute('href', 'manifest.webmanifest' + q);
+  }
+
+  // ---------- interaction ----------
+  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-agent-open', 'data-agent-dismiss',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
+    'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
+  function findTarget(el) {
+    while (el && el !== document) {
+      if (el.getAttribute) for (var i = 0; i < ATTRS.length; i++) if (el.hasAttribute(ATTRS[i])) return { el: el, attr: ATTRS[i], val: el.getAttribute(ATTRS[i]) };
+      if (el.id === 'takeover' || el.id === 'sheet') return { el: el, attr: el.id };
+      el = el.parentNode;
+    }
+    return null;
+  }
+  function feedback(el, promise, refresh) {
+    var cls = el.className.replace(/\s*(busy|done|fail)\b/g, '');
+    el.className = cls + ' busy';
+    return promise.then(function () {
+      el.className = cls + ' done';
+      if (refresh) poll();
+    }).catch(function (e) {
+      el.className = cls + ' fail';
+      toast({ level: 'error', kind: 'error', title: 'Could not do that', body: e.message });
+    }).then(function () { setTimeout(function () { el.className = cls; }, 1400); });
+  }
+  function setSetting(key, value) {
+    var body = {}; body[key] = value;
+    if (state.data && state.data.settings) state.data.settings[key] = value;
+    render();
+    return api('/api/settings', 'POST', body).then(function (s) { state.data.settings = s; render(); });
+  }
+
+  function onClick(ev) {
+    unlockAudio();
+    var t = findTarget(ev.target);
+    if (!t) {
+      if (mode !== 'tv') { pause(); setPage(state.page + 1); }
+      return;
+    }
+    pause();
+    var v = t.val, parts = v ? v.split('|') : [];
+    switch (t.attr) {
+      case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
+      case 'sheet': if (ev.target.id === 'sheet') closeSheet(); return;
+      case 'data-dot': return setPage(Number(v));
+      case 'data-goto': $('toast').hidden = true; state.peekUntil = Date.now() + 60000; renderTakeover(); return goTo(v);
+      case 'data-macro-page': state.macroPage = Number(v); return render();
+      case 'data-open-sheet': return openSheet();
+      case 'data-close-sheet': return closeSheet();
+      case 'data-pref': prefs[v] = !prefs[v]; savePrefs(); if (v === 'keepAwake') keepAwake(); return render();
+      case 'data-page-toggle': return togglePage(v);
+      case 'data-setting': return setSetting(v, !(state.data.settings && state.data.settings[v]));
+      case 'data-setting-value': return setSetting(parts[0], isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]));
+      case 'data-action': return feedback(t.el, api('/api/action/' + encodeURIComponent(v), 'POST'));
+      case 'data-refresh': return feedback(t.el, api('/api/refresh', 'POST'), true);
+      case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
+      case 'data-agent-open': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/open', 'POST', { target: parts[1] }));
+      case 'data-agent-dismiss': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/dismiss', 'POST'), true);
+      case 'data-focus-start': state.peekUntil = 0; return feedback(t.el, api('/api/focus/start', 'POST', { minutes: Number(v) }), true);
+      case 'data-focus-stop': return feedback(t.el, api('/api/focus/stop', 'POST'), true);
+      case 'data-ph-project': return togglePhProject(v);
+      case 'data-ph-browse': state.dashProject = v; return renderSheet();
+      case 'data-ph-dash': return togglePhDash(parts[0], parts[1]);
+      case 'data-fullscreen': return toggleFullscreen();
+      case 'data-section': return goSection(Number(v));
+      default: return undefined;
+    }
+  }
+
+  function pause() { state.pausedUntil = Date.now() + PAUSE_AFTER_TOUCH; }
+
+  var touchX = null;
+  function onTouchStart(e) { unlockAudio(); touchX = e.touches[0].clientX; }
+  function onTouchEnd(e) {
+    if (touchX == null || state.sheet) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 50 && $('takeover').hidden) {
+      pause();
+      setPage(state.page + (dx < 0 ? 1 : -1));
+      e.preventDefault();
+    }
+  }
+
+  // D-pad: arrows move focus between buttons on TV, flip pages on phones.
+  function onKey(e) {
+    unlockAudio();
+    var k = e.keyCode;
+    if (k === 10009 || k === 27) { if (state.sheet) { closeSheet(); e.preventDefault(); } return; }
+    var scope = state.sheet ? '#sheet button' : '.page.active button, body.tv .page button';
+    var btns = Array.prototype.slice.call(document.querySelectorAll(scope));
+    var idx = btns.indexOf(document.activeElement);
+    if (k >= 37 && k <= 40) {
+      if (mode === 'tv' || idx >= 0 || state.sheet) {
+        if (!btns.length) return;
+        var step = (k === 37 || k === 38) ? -1 : 1;
+        btns[idx < 0 ? 0 : Math.max(0, Math.min(btns.length - 1, idx + step))].focus();
+      } else {
+        setPage(state.page + (k === 37 || k === 38 ? -1 : 1));
+      }
+      pause();
+      e.preventDefault();
+    } else if (k === 13 && document.activeElement && document.activeElement.click) {
+      document.activeElement.click();
+      e.preventDefault();
+    }
+  }
+
+  // ---------- screen care ----------
+  // Keeps the screen from locking. The Wake Lock API only exists on HTTPS pages,
+  // so on a plain-HTTP home network a tiny silent looping video does the job
+  // (browsers keep the screen on while a video plays). Browsers only start a
+  // video after a tap, so the first tap anywhere arms it.
+  var KEEPAWAKE_MP4 = 'data:video/mp4;base64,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';
+  var wake = { lock: null, video: null, mode: 'off', pending: false };
+  function keepAwake() {
+    if (!prefs.keepAwake) { releaseAwake(); return; }
+    if (document.visibilityState !== 'visible') return;
+    if (navigator.wakeLock && window.isSecureContext) {
+      if (wake.lock || wake.pending) return;
+      wake.pending = true;
+      navigator.wakeLock.request('screen').then(function (l) {
+        wake.pending = false; wake.lock = l; setAwakeMode('wake lock');
+        stopVideo();
+        l.addEventListener('release', function () { wake.lock = null; if (prefs.keepAwake) setTimeout(keepAwake, 500); });
+      }, function () { wake.pending = false; playVideo(); });
+      return;
+    }
+    playVideo();
+  }
+  function playVideo() {
+    var v = wake.video;
+    if (!v) {
+      v = document.createElement('video');
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.setAttribute('muted', '');
+      v.setAttribute('loop', ''); v.setAttribute('aria-hidden', 'true');
+      v.muted = true; v.loop = true; v.src = KEEPAWAKE_MP4;
+      v.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
+      // Some browsers ignore loop on tiny clips; restart before the end.
+      v.addEventListener('timeupdate', function () { if (v.duration && v.currentTime > v.duration - 0.5) v.currentTime = 0; });
+      document.body.appendChild(v);
+      wake.video = v;
+    }
+    if (!v.paused) return;
+    var p = v.play();
+    if (p && p.then) p.then(function () { setAwakeMode('video'); }, function () { setAwakeMode('tap'); });
+    else setAwakeMode('video');
+  }
+  function stopVideo() { if (wake.video) wake.video.pause(); }
+  function releaseAwake() {
+    if (wake.lock) { var l = wake.lock; wake.lock = null; l.release().catch(function () {}); }
+    stopVideo();
+    setAwakeMode('off');
+  }
+  function setAwakeMode(m) {
+    if (wake.mode === m) return;
+    wake.mode = m;
+    if (state.sheet) renderSheet();
+  }
+  function awakeHint() {
+    if (!prefs.keepAwake) return 'Off: the phone locks on its own timer';
+    if (wake.mode === 'wake lock') return 'On (screen wake lock)';
+    if (wake.mode === 'video') return 'On (silent video keeps the screen awake)';
+    if (wake.mode === 'tap') return 'Tap the screen once to switch it on';
+    return 'Starting…';
+  }
+  function shiftPixels() {
+    var x = Math.round(Math.random() * 8 - 4), y = Math.round(Math.random() * 8 - 4);
+    $('shift').style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  }
+
+  // ---------- boot ----------
+  function boot() {
+    var big = Math.min(window.innerWidth, window.innerHeight) >= 700 && !('ontouchstart' in window);
+    if (!mode && big) mode = 'tv';
+    if (mode === 'tv') document.body.classList.add('tv');
+
+    if (!token) { showSetup(); return; }
+    linkManifest();
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) { /* not supported */ }
+    }
+    try {
+      var cached = store.get('glance.last');
+      if (cached) { state.data = JSON.parse(cached); safeRender(); }
+    } catch (e) { /* ignore */ }
+
+    tick();
+    poll().then(connectStream);
+    setInterval(tick, 1000);
+    setInterval(poll, POLL_MS);
+    setInterval(shiftPixels, SHIFT_MS);
+    setInterval(rotate, mode === 'tv' ? 5000 : ROTATE_MS);
+
+    document.addEventListener('click', onClick);
+    var arm = function () { if (prefs.keepAwake && wake.mode !== 'wake lock' && (!wake.video || wake.video.paused)) keepAwake(); };
+    document.addEventListener('touchend', arm, true);
+    document.addEventListener('click', arm, true);
+    document.addEventListener('keydown', arm, true);
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchend', onTouchEnd);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') { keepAwake(); poll(); }
+    });
+    keepAwake();
+  }
+
+  boot();
+})();

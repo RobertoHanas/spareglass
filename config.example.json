@@ -1,0 +1,222 @@
+{
+  "refreshSeconds": 300,
+  "tickerSeconds": 120,
+  "posthog": {
+    "projects": [
+      {
+        "id": "12345",
+        "name": "Website",
+        "events": [
+          "signup_started",
+          "signup_completed"
+        ]
+      },
+      {
+        "id": "67890",
+        "name": "Desktop app",
+        "events": [
+          "app_launched"
+        ]
+      }
+    ],
+    "dashboards": [
+      {
+        "project": "12345",
+        "id": "100200"
+      }
+    ]
+  },
+  "tickers": [
+    {
+      "id": "mrr",
+      "label": "MRR",
+      "type": "paddle",
+      "metric": "mrr",
+      "currency": "EUR"
+    },
+    {
+      "id": "rev",
+      "label": "Revenue today",
+      "type": "paddle",
+      "metric": "revenue_today",
+      "currency": "EUR"
+    },
+    {
+      "id": "subs",
+      "label": "Active subscriptions",
+      "type": "paddle",
+      "metric": "active_subscriptions"
+    },
+    {
+      "id": "signups",
+      "label": "Website signups",
+      "type": "posthog-event",
+      "project": "Website",
+      "event": "signup_completed"
+    },
+    {
+      "id": "dau",
+      "label": "App DAU",
+      "type": "posthog-event",
+      "project": "Desktop app",
+      "event": "app_launched",
+      "unique": true
+    },
+    {
+      "id": "profiles",
+      "label": "New accounts",
+      "type": "supabase",
+      "table": "profiles",
+      "since": "today"
+    },
+    {
+      "id": "tickets",
+      "label": "Open tickets",
+      "type": "command",
+      "cmd": "node",
+      "args": [
+        "scripts/my-open-tickets.mjs"
+      ]
+    },
+    {
+      "id": "leads",
+      "label": "Open leads",
+      "type": "json",
+      "url": "https://api.example.com/leads?status=open",
+      "headers": {
+        "Authorization": "Bearer ${LEADS_TOKEN}"
+      },
+      "path": "meta.total",
+      "alert": true
+    }
+  ],
+  "ikuna": {
+    "enabled": false,
+    "goalMinutes": 240,
+    "driftSwitches": 8
+  },
+  "macro": {
+    "pages": [
+      {
+        "name": "Desk",
+        "buttons": [
+          {
+            "id": "dnd",
+            "label": "Work mode",
+            "icon": "☾",
+            "type": "shortcut",
+            "value": "Work Mode On"
+          },
+          {
+            "id": "sleep",
+            "label": "Sleep display",
+            "icon": "☾",
+            "type": "exec",
+            "cmd": "pmset",
+            "args": [
+              "displaysleepnow"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Keys",
+        "buttons": [
+          {
+            "id": "k-spotlight",
+            "label": "Spotlight",
+            "icon": "⌘␣",
+            "type": "keys",
+            "key": "space",
+            "modifiers": [
+              "command"
+            ]
+          },
+          {
+            "id": "k-shot",
+            "label": "Screenshot",
+            "icon": "◫",
+            "type": "keys",
+            "key": "4",
+            "modifiers": [
+              "command",
+              "shift"
+            ]
+          },
+          {
+            "id": "k-mission",
+            "label": "Mission Ctrl",
+            "icon": "▦",
+            "type": "keys",
+            "key": "up",
+            "modifiers": [
+              "control"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Home",
+        "buttons": [
+          {
+            "id": "lights",
+            "label": "Desk light",
+            "icon": "✺",
+            "color": "amber",
+            "type": "http",
+            "method": "POST",
+            "url": "http://homeassistant.local:8123/api/webhook/desk-light-toggle"
+          }
+        ]
+      }
+    ]
+  },
+  "integrations": {
+    "searchConsole": {
+      "properties": [
+        "www.example.com",
+        "example.app"
+      ]
+    },
+    "appStore": {
+      "apps": [
+        {
+          "name": "My iOS App",
+          "platform": "IOS"
+        }
+      ],
+      "countries": [
+        "us",
+        "gb"
+      ]
+    },
+    "apple": {
+      "developerIdCert": {
+        "search": "Developer ID Application",
+        "expected": "2027-06-30"
+      },
+      "membership": {
+        "expected": "2027-05-15"
+      }
+    },
+    "github": {
+      "user": "your-github-user",
+      "owners": [],
+      "maxRepos": 12
+    },
+    "sparkle": {
+      "feeds": [
+        {
+          "name": "Public",
+          "url": "https://downloads.example.com/appcast.xml"
+        }
+      ],
+      "adoption": {
+        "project": "Desktop app",
+        "event": "app_launched",
+        "buildProperty": "app_build",
+        "days": 7
+      }
+    }
+  }
+}

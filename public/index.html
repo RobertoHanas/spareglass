@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Glance">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" id="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Glance</title>
+</head>
+<body>
+<div id="shift">
+  <header id="top">
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+    <nav id="sections"></nav>
+    <div id="badges"></div>
+    <div id="status"><span class="dot"></span><span id="status-text">Connecting…</span></div>
+  </header>
+  <button id="gear" class="gear" data-open-sheet="1" aria-label="Options" title="Options"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <main id="pages"></main>
+  <nav id="dots"></nav>
+</div>
+<div id="marquee" hidden></div>
+<div id="takeover" hidden></div>
+<div id="flash" class="flash" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<div id="sheet" hidden></div>
+
+<div id="setup" hidden>
+  <h1>Glance</h1>
+  <p>This screen needs the access link from your Mac.</p>
+  <form id="setup-form">
+    <input id="setup-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+           placeholder="Paste the link, e.g. http://192.168.1.20:8787/?t=…">
+    <button class="btn" type="submit">Connect</button>
+  </form>
+  <p class="setup-err" id="setup-err" hidden></p>
+  <p>Get the link on the Mac: double-click <code>Restart Glance.command</code> in the glance folder, or run <code>npm run url</code> there.</p>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

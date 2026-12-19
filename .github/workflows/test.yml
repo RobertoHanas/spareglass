@@ -1,0 +1,18 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: Screen code stays ES2017 (old TV and phone browsers)
+        run: npx -y acorn@8 --ecma2017 --silent public/app.js && npx -y acorn@8 --ecma2017 --silent public/sw.js
