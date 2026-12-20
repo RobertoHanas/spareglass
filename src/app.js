@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 import { UsageCollector } from './usage.js';
 import { PosthogService } from './posthog.js';
 import { collectSystem } from './system.js';
-import { createActions, normalizeMacro } from './actions.js';
+import { createActions, normalizeMacro, actionNote } from './actions.js';
+import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
 import { AgentHub } from './agents.js';
 import { JsonStore, DEFAULT_SETTINGS, validateSettings } from './store.js';
@@ -35,7 +36,7 @@ export function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function lanUrls(port, token) {
+export function lanUrls(port, token, platform = process.platform) {
   const urls = [];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
@@ -44,8 +45,12 @@ export function lanUrls(port, token) {
       if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) urls.push(`http://${a.address}:${port}/?t=${token}`);
     }
   }
+  // A name link only where one resolves by default: Bonjour on macOS, the
+  // machine name on a Windows network. Everywhere else the IP is the link.
   const host = os.hostname().replace(/\.local$/, '');
-  urls.push(`http://${host}.local:${port}/?t=${token}`);
+  const family = platformFamily(platform);
+  if (family === 'darwin') urls.push(`http://${host}.local:${port}/?t=${token}`);
+  else if (family === 'win32') urls.push(`http://${host}:${port}/?t=${token}`);
   return urls;
 }
 
@@ -80,8 +85,9 @@ export function serveHttpsUrls(status, port) {
   return out;
 }
 
-export async function tailscaleUrls(port, token, run = execFileP) {
-  const cli = ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale'];
+export async function tailscaleUrls(port, token, run = execFileP, platform = process.platform) {
+  const plat = typeof platform === 'string' ? createPlatform({ platform, run }) : platform;
+  const cli = plat.tailscaleBins();
   for (const bin of cli) {
     try {
       const { stdout } = await run(bin, ['status', '--json'], { timeout: 4000 });
@@ -107,6 +113,9 @@ export function createApp(config, deps = {}) {
   const publicDir = deps.publicDir || path.join(config.root, 'public');
   const log = deps.log || ((...a) => console.log(new Date().toISOString(), ...a));
   const run = deps.run || execFileP;
+  // Everything OS-specific goes through this adapter (see src/platform.js).
+  const plat = !deps.platform ? createPlatform({ platform: process.platform, run })
+    : (typeof deps.platform === 'string' ? createPlatform({ platform: deps.platform, run }) : deps.platform);
 
   const events = deps.events || new EventHub();
   const settingsStore = deps.settingsStore || new JsonStore(path.join(dataDir, 'settings.json'), DEFAULT_SETTINGS);
@@ -141,14 +150,22 @@ export function createApp(config, deps = {}) {
     ...macroPages.map((p) => p.buttons.map((b) => ({ ...b, macroOnly: true }))));
   const actions = deps.actions || createActions(actionDefs, {
     run,
+    platform: plat,
     custom: {
       focus: async (def) => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.arm(def.minutes); await refreshFocus(); },
       'focus-cancel': async () => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.cancel(); await refreshFocus(); },
     },
   });
+  // Buttons this platform cannot run still show, marked, so the pad never
+  // looks broken without saying why.
   const macro = macroPages.map((p) => ({
     name: p.name,
-    buttons: p.buttons.map((b) => ({ id: b.id, label: b.label || b.id, icon: b.icon || '', color: b.color || '' })),
+    buttons: p.buttons.map((b) => {
+      const out = { id: b.id, label: b.label || b.id, icon: b.icon || '', color: b.color || '' };
+      const note = actionNote(b, plat);
+      if (note) out.unsupported = note;
+      return out;
+    }),
   }));
 
   // ---- PostHog ----
@@ -172,6 +189,7 @@ export function createApp(config, deps = {}) {
     posthogCfg: config.posthog,
     resolveProject: (ref) => posthog.resolveProject(ref),
     run,
+    platform: plat.id,
   });
 
   // ---- Heavy sources ----
@@ -185,7 +203,7 @@ export function createApp(config, deps = {}) {
   });
   const getPosthog = deps.posthog || (() => posthog.collect());
   const getTokens = deps.tokens || (() => usage.collect());
-  const getSystem = deps.system || (() => collectSystem());
+  const getSystem = deps.system || (() => collectSystem({ run, plat }));
 
   const state = { posthog: null, tokens: null, errors: {}, generatedAt: null };
   let inflight = null;
@@ -217,6 +235,7 @@ export function createApp(config, deps = {}) {
       tokens: state.tokens,
       errors: state.errors,
       system,
+      platform: plat.report(),
       actions: actions.list(),
       macro,
       agents: { sessions: agents.list(), counts: agents.counts() },
@@ -265,10 +284,14 @@ export function createApp(config, deps = {}) {
     const cfg = settings();
     if (target === 'editor') {
       if (!session.cwd || !path.isAbsolute(session.cwd)) throw Object.assign(new Error('no folder for this session'), { status: 400 });
-      await run('open', ['-a', cfg.editorApp, session.cwd], { timeout: 10000 });
+      const [cmd, args] = plat.openFolder(cfg.editorApp, session.cwd);
+      await run(cmd, args, { timeout: 10000 });
     } else {
+      // Bringing a named app forward is macOS-only; elsewhere the screens show
+      // the 501 this throws instead of a silent no-op.
       const app = session.source === 'codex' && target !== 'terminal' ? 'Codex' : cfg.agentApp;
-      await run('open', ['-a', app], { timeout: 10000 });
+      const [cmd, args] = plat.openApp(app);
+      await run(cmd, args, { timeout: 10000 });
     }
   }
 
@@ -409,8 +432,8 @@ export function createApp(config, deps = {}) {
       every((config.tickerSeconds || 120) * 1000, () => tickers.refresh());
       if (ikuna) every(((ikunaCfg.pollSeconds) || 60) * 1000, refreshFocus);
       every(60000, () => agents.broadcast()); // prunes finished sessions on screens
-      const ts = await tailscaleUrls(actual, config.token, run).catch(() => []);
-      return { port: actual, urls: lanUrls(actual, config.token), tailscale: ts };
+      const ts = await tailscaleUrls(actual, config.token, run, plat).catch(() => []);
+      return { port: actual, urls: lanUrls(actual, config.token, plat.id), tailscale: ts };
     },
     async close() {
       for (const t of timers) clearInterval(t);
