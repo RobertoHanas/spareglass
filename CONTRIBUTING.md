@@ -1,6 +1,6 @@
 # Contributing to Spareglass
 
-Spareglass is a small server for a Mac and a set of plain web pages for old phones and TVs. This file covers how to run it from a checkout, how the code is laid out, and the rules a change has to follow.
+Spareglass is a small server for a Mac, PC or Linux box and a set of plain web pages for old phones and TVs. This file covers how to run it from a checkout, how the code is laid out, and the rules a change has to follow.
 
 ## Run it
 
@@ -22,6 +22,8 @@ cp config.example.json config.json   # projects, tickers, macro pages, integrati
 npm start                            # or npm run install-agent for a login agent
 npm run url                          # print the links for your screens
 ```
+
+The same commands work on macOS, Windows and Linux. `npm run install-agent` picks the login service for the platform (LaunchAgent, Task Scheduler or a systemd user unit); the double-click launchers are `Start Spareglass.command` on macOS, `Start Spareglass.cmd` on Windows and `./start-spareglass.sh` on Linux.
 
 `.env`, `config.json` and `data/` are git-ignored, and `data/token` is created on first start. Never commit them and never put a real key in a test fixture.
 
@@ -46,13 +48,14 @@ npx -y acorn@8 --ecma2017 --silent public/app.js public/sw.js
 | `src/posthog.js` | HogQL queries, project and dashboard discovery, tile normalisation |
 | `src/tickers.js` | ticker sources (Paddle, Stripe, Supabase, JSON, command, PostHog) |
 | `src/integrations.js` | Search Console, App Store Connect, Apple release blockers, GitHub, Sparkle |
-| `src/actions.js` | actions and macro buttons, key presses, webhooks |
+| `src/actions.js` | actions and macro buttons: which ones this platform can run, webhooks |
+| `src/platform.js` | platform adapters: keystrokes, open, battery, keychain, Tailscale, login service |
 | `src/ikuna.js` | Ikuna MCP client and focus state |
 | `src/store.js` | settings and ticker history in `data/` |
 | `src/events.js` | the SSE hub and the alert feed |
-| `src/system.js` | battery, load, memory |
+| `src/system.js` | host vitals: battery, load, memory |
 | `hooks/` | the Claude Code hook and Codex notify bridge |
-| `scripts/` | LaunchAgent and hook installers |
+| `scripts/` | login service (LaunchAgent / systemd / Task Scheduler) and hook installers |
 | `public/` | the screen UI |
 | `tizen/` | the Samsung TV app |
 | `demo/` | demo mode |
@@ -60,11 +63,11 @@ npx -y acorn@8 --ecma2017 --silent public/app.js public/sw.js
 
 ## House rules
 
-- **No dependencies.** `package.json` has none and that is a feature: nothing to install, nothing to compile, nothing that breaks on an old machine. Use `node:` builtins.
+- **No dependencies.** `package.json` has none and that is a feature: nothing to install, nothing to compile, nothing that breaks on an old machine. Use `node:` builtins, and reach for the OS's own tools (systemd, Task Scheduler, `security`, WMI) rather than a package.
 - **`public/` stays ES2017 and flexbox.** It has to run on a 2018 Android browser and a Samsung TV. No optional chaining, no object spread, nothing newer than ES2017, and no layout that only works with CSS grid. The acorn check in CI enforces the syntax; the rest is on you.
 - **Nothing runs through a shell.** Actions and command tickers use `execFile` with an argument array, and a screen sends a button id, never a command (`src/actions.js`). Keep it that way, and do not add a `shell: true` anywhere.
 - **A dead source must not break a screen.** Collectors catch their own errors and return `{ error }`, and the UI shows that while every other page keeps working. A missing key renders as "add X to .env", not as a crash.
-- **macOS-only code is guarded or isolated.** The server has to start on any platform; `src/system.js` shows the pattern (`platform === 'darwin'`). Anything AppleScript or keychain belongs behind a guard or in a `.command` helper.
+- **The server starts on every platform.** Anything that exists on only one OS belongs in `src/platform.js`, behind a capability, so the rest of the code asks for it instead of spawning it: `plat.actionPlan(def)` returns a command or a 501 that says why this platform cannot run it, and `plat.battery()` / `plat.certificatePem()` do the same for data. A new platform-specific feature means a new entry in `CAPABILITIES` and a test in `test/platform.test.js`, not a `platform === 'darwin'` check in a renderer. A button this machine cannot run must still appear, marked (`unsupported`), so a screen can explain itself.
 - **Config, not code.** Anything a user may want to change (pages, projects, tickers, macro buttons, integrations) belongs in `config.json` with a default in `src/config.js`, not hardcoded in a renderer.
 - **Docs move with the code.** User-facing behaviour goes in `docs/guide.md`; the README keeps the overview, the limitations and the screenshots.
 
