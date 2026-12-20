@@ -18,7 +18,7 @@ npm run install-hooks                # Agent Watcher hooks (or double-click "Ins
 
 - **macOS:** double-click **Start Spareglass.command**. Logs go to `data/spareglass.log`. After changing `.env` or `config.json`, run it again or `launchctl kickstart -k gui/$(id -u)/com.spareglass.server`.
 - **Windows:** double-click **Start Spareglass.cmd**. Logs go to `data\spareglass.log`. After changing `.env` or `config.json`, run `npm run install-agent` again (or restart the task in Task Scheduler).
-- **Linux:** `./start-spareglass.sh`. Logs go to `data/spareglass.log`, or `journalctl --user -u spareglass -f` with the systemd unit. After changing `.env` or `config.json`, `systemctl --user restart spareglass`. If `.env` sets `SPAREGLASS_PORT`, use the same port in the unit.
+- **Linux:** `bash ./start-spareglass.sh`. Logs go to `data/spareglass.log`, or `journalctl --user -u spareglass -f` with the systemd unit. After changing `.env` or `config.json`, `systemctl --user restart spareglass`. If `.env` sets `SPAREGLASS_PORT`, use the same port in the unit.
 
 `.env`, `config.json` and `data/` (token, settings, history) are git-ignored, so your keys and choices never end up in the repo.
 
@@ -278,4 +278,4 @@ One server, three operating systems. The screens are browsers, so they are the s
 
 **Windows notes.** `npm run install-agent` creates a Task Scheduler entry that runs `Start Spareglass.cmd` at logon; remove it with `npm run uninstall-agent`. Allow Node through Windows Firewall on the private network the first time Windows asks, or phones can't reach it. `data\token` holds the screen token as on macOS, but Windows ignores the file mode it is written with, so its protection is the folder's ACL: keep the checkout under your user profile if that matters to you. The agent hooks are Node scripts and work the same, so `npm run install-hooks` is all the Agent Watcher needs.
 
-**Linux notes.** `npm run install-agent` writes `~/.config/systemd/user/spareglass.service` and enables it. It restarts on a crash; to survive logout, `sudo loginctl enable-linger $USER`. Without systemd, `./start-spareglass.sh` runs it in the background with `nohup`.
+**Linux notes.** `npm run install-agent` writes `~/.config/systemd/user/spareglass.service` and enables it. It restarts on a crash; to survive logout, `sudo loginctl enable-linger $USER`. Without systemd, `bash ./start-spareglass.sh` runs it in the background with `nohup`.
