@@ -214,7 +214,7 @@
 
   function renderPosthogEmpty(errors) {
     var msg = errors && errors.posthog ? errors.posthog :
-      'Add POSTHOG_PERSONAL_API_KEY and a project id to .env on the Mac to show analytics here.';
+      'Add POSTHOG_PERSONAL_API_KEY and a project id to .env where Spareglass runs to show analytics here.';
     return '<div class="card"><div class="label">Analytics</div><div class="muted">' + esc(msg) + '</div></div>';
   }
 
@@ -280,7 +280,7 @@
   // ---------- pages: ops integrations ----------
   function opsMissing(title, st, hint) {
     return '<div class="card"><div class="label">' + esc(title) + '</div><div class="muted">Add ' +
-      st.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env on the Mac' + (hint ? '. ' + esc(hint) : '') + '.</div></div>';
+      st.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env where Spareglass runs' + (hint ? '. ' + esc(hint) : '') + '.</div></div>';
   }
   function opsError(title, st) {
     return '<div class="card"><div class="label">' + esc(title) + '</div><div class="error">' + esc(st.error) + '</div></div>';
@@ -421,7 +421,7 @@
   function renderBusiness(tickers) {
     var h = '<div class="card"><div class="label">Business</div>';
     if (!tickers || !tickers.length) {
-      return h + '<div class="muted">Add tickers to config.json on the Mac: PostHog events, Stripe MRR and revenue, Supabase row counts, any JSON endpoint or a local script.</div></div>';
+      return h + '<div class="muted">Add tickers to config.json: PostHog events, Stripe MRR and revenue, Supabase row counts, any JSON endpoint or a local script.</div></div>';
     }
     h += '<div class="tiles">';
     tickers.forEach(function (t) {
@@ -542,7 +542,7 @@
       h += '</div>';
     });
     h += '</div>';
-    if (!hooked) h += '<div class="sh">From logs. Double-click <code>Install Agent Hooks.command</code> on the Mac for "needs you" alerts and Away mode.</div>';
+    if (!hooked) h += '<div class="sh">From logs. Run <code>npm run install-hooks</code> where Spareglass runs for "needs you" alerts and Away mode.</div>';
     return h + '</div>';
   }
 
@@ -557,8 +557,11 @@
     });
     h += '</div><div class="pad">';
     pages[state.macroPage].buttons.forEach(function (b) {
-      h += '<button class="key ' + esc(b.color || '') + '" data-action="' + esc(b.id) + '">' +
-        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') + '<span class="klabel">' + esc(b.label) + '</span></button>';
+      var note = b.unsupported ? '<span class="knote">' + esc(b.unsupported) + '</span>' : '';
+      h += '<button class="key ' + esc(b.color || '') + (b.unsupported ? ' off' : '') + '"' +
+        (b.unsupported ? ' disabled title="' + esc(b.unsupported) + '"' : '') + ' data-action="' + esc(b.id) + '">' +
+        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') +
+        '<span class="klabel">' + esc(b.label) + note + '</span></button>';
     });
     return h + '</div></div>';
   }
@@ -680,7 +683,8 @@
   // ---------- page: mac ----------
   function renderMac(d) {
     var s = d.system || {};
-    var h = '<div class="card"><div class="label">' + esc(s.host || 'Mac') + '</div>';
+    var h = '<div class="card"><div class="label">' + esc(s.host || 'This machine') +
+      (s.platform ? ' · ' + esc(s.platform) : '') + '</div>';
     var b = s.battery;
     h += '<div class="hero"><span class="big">' + (b ? b.percent + '%' : 'AC') + '</span><span class="unit">' +
       (b ? (b.charging ? 'charging' : 'on battery') : 'power') + '</span></div>';
@@ -692,7 +696,9 @@
       stat(d.generatedAt ? hm(d.generatedAt) : '-', 'data at') + '</div>';
     h += '<div class="actions">';
     (d.actions || []).forEach(function (a) {
-      h += '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
+      h += a.unsupported
+        ? '<button class="btn off" disabled title="' + esc(a.unsupported) + '">' + esc(a.label) + '</button>'
+        : '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
     });
     h += '<button class="btn" data-refresh="1">Refresh now</button><button class="btn" data-open-sheet="1">Screen options</button></div>';
     return h + '</div>';
@@ -902,7 +908,7 @@
     h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
     if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
       h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
-        'On the Mac, double-click "Enable HTTPS.command" and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
+        'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
     }
     if (canFullscreen()) {
       h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
@@ -1123,7 +1129,8 @@
     var st = $('status'), txt = $('status-text');
     if (state.failing) {
       st.className = 'offline';
-      txt.textContent = (state.lastOk ? 'Mac offline · last ' + hm(state.lastOk) : 'Mac unreachable') +
+      var who = (state.data && state.data.platform && state.data.platform.name) || 'Server';
+      txt.textContent = (state.lastOk ? who + ' offline · last ' + hm(state.lastOk) : who + ' unreachable') +
         (state.netError ? ' (' + state.netError + ' · ' + (base || location.host) + ')' : '');
     } else if (state.renderError) {
       st.className = 'offline';
