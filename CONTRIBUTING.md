@@ -23,7 +23,7 @@ npm start                            # or npm run install-agent for a login agen
 npm run url                          # print the links for your screens
 ```
 
-The same commands work on macOS, Windows and Linux. `npm run install-agent` picks the login service for the platform (LaunchAgent, Task Scheduler or a systemd user unit); the double-click launchers are `Start Spareglass.command` on macOS, `Start Spareglass.cmd` on Windows and `./start-spareglass.sh` on Linux.
+The same commands work on macOS, Windows and Linux. `npm run install-agent` picks the login service for the platform (LaunchAgent, Task Scheduler or a systemd user unit); the double-click launchers are `Start Spareglass.command` on macOS, `Start Spareglass.cmd` on Windows and `bash ./start-spareglass.sh` on Linux.
 
 `.env`, `config.json` and `data/` are git-ignored, and `data/token` is created on first start. Never commit them and never put a real key in a test fixture.
 
