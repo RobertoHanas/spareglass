@@ -71,12 +71,12 @@ Logs go to `data\spareglass.log`. Opening it from a phone works over the network
 ### Linux
 
 ```bash
-./start-spareglass.sh                # background, prints the links
+bash ./start-spareglass.sh            # background, prints the links
 npm run install-agent                # a systemd user unit (spareglass.service)
 npm run uninstall-agent              # removes it
 ```
 
-The unit starts with your session and restarts on a crash. `journalctl --user -u spareglass -f` shows the log. To keep it running when you log out: `sudo loginctl enable-linger $USER`. No systemd? `./start-spareglass.sh` writes `data/spareglass.log`.
+The unit starts with your session and restarts on a crash. `journalctl --user -u spareglass -f` shows the log. To keep it running when you log out: `sudo loginctl enable-linger $USER`. No systemd? `bash ./start-spareglass.sh` writes `data/spareglass.log`.
 
 ### What works where
 
