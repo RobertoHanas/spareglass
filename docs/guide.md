@@ -2,7 +2,9 @@
 
 Everything about setting up and running Spareglass. For the overview, see the [README](../README.md).
 
-## 1. Run it on the Mac
+## 1. Run it
+
+It runs on macOS, Windows or Linux. Same server, same screens; only the way it starts at login and the Mac-control buttons differ (see [Platforms](#platforms) at the end).
 
 ```bash
 cp .env.example .env                 # PostHog key, optional Paddle / Stripe / Supabase / GitHub...
@@ -12,12 +14,15 @@ npm run install-agent                # starts at login, restarts on crash, print
 npm run install-hooks                # Agent Watcher hooks (or double-click "Install Agent Hooks.command")
 ```
 
-`npm start` runs it in the foreground instead. `npm run url` prints the device links again at any time. Logs go to `data/spareglass.log`.
-After changing `.env` or `config.json`, double-click **Start Spareglass.command** or run `launchctl kickstart -k gui/$(id -u)/com.spareglass.server`.
+`npm start` runs it in the foreground instead. `npm run url` prints the device links again at any time.
+
+- **macOS:** double-click **Start Spareglass.command**. Logs go to `data/spareglass.log`. After changing `.env` or `config.json`, run it again or `launchctl kickstart -k gui/$(id -u)/com.spareglass.server`.
+- **Windows:** double-click **Start Spareglass.cmd**. Logs go to `data\spareglass.log`. After changing `.env` or `config.json`, run `npm run install-agent` again (or restart the task in Task Scheduler).
+- **Linux:** `./start-spareglass.sh`. Logs go to `data/spareglass.log`, or `journalctl --user -u spareglass -f` with the systemd unit. After changing `.env` or `config.json`, `systemctl --user restart spareglass`. If `.env` sets `SPAREGLASS_PORT`, use the same port in the unit.
 
 `.env`, `config.json` and `data/` (token, settings, history) are git-ignored, so your keys and choices never end up in the repo.
 
-**Updating:** run Spareglass straight from your clone. To update, `git pull`, then double-click **Start Spareglass.command** (or run the `launchctl kickstart` line above). Your `.env`, `config.json` and `data/` aren't touched by updates, so screens keep their token and settings.
+**Updating:** run Spareglass straight from your clone. To update, `git pull`, then restart it the way you started it (see above). Your `.env`, `config.json` and `data/` aren't touched by updates, so screens keep their token and settings.
 
 ---
 
@@ -31,7 +36,7 @@ What each screen shows:
 - **Needs you**: Claude is waiting for input or permission. The screen chimes and flashes, jumps to the Agents page, and the header shows "1 agent needs you" on every page.
 - **Done**: finished and waiting for your next prompt (Claude Code `Stop`, Codex turn complete)
 
-Each session has **Open** (brings your terminal forward, or Codex), **Editor** (opens the project folder in your editor) and **Dismiss**.
+Each session has **Open** (brings your terminal forward, or Codex), **Editor** (opens the project folder in your editor) and **Dismiss**. **Open** is macOS-only (it needs `open -a`); on Windows and Linux **Editor** opens the folder in your default app and **Open** says why it cannot.
 
 ### Away mode: approve from the screen
 
@@ -107,15 +112,17 @@ The defaults have three pages: **Media** (previous, play/pause, next, volume, mu
 |---|---|---|
 | `focus` | arms Ikuna Focus Shield | `minutes` |
 | `focus-cancel` | ends Focus Shield | |
-| `shortcut` | runs a macOS Shortcut | `value` (name) |
-| `open` | `open …` | `args`, e.g. `["-a", "Notes"]` |
-| `url` | opens a URL on the Mac | `value` |
-| `keys` | presses a key combo | `key` (`"k"`, `"space"`, `"return"`, `"up"`…), `modifiers` (`command`, `shift`, `option`, `control`) |
+| `shortcut` | runs a macOS Shortcut (macOS only) | `value` (name) |
+| `open` | opens an app (`args: ["-a", "Notes"]`, macOS only) or a folder | `args`, e.g. `["-a", "Notes"]` |
+| `url` | opens a URL in the default browser | `value` |
+| `keys` | presses a key combo (macOS only) | `key` (`"k"`, `"space"`, `"return"`, `"up"`…), `modifiers` (`command`, `shift`, `option`, `control`) |
 | `http` | calls a webhook (Home Assistant, n8n, Zapier…) | `url`, `method`, `headers`, `body` |
 | `exec` | runs a program | `cmd`, `args` |
 
 `icon` is any short text or symbol, `color` is `blue`, `green`, `amber`, `red`, `violet` or `gray`.
 `keys` needs Accessibility permission for node: System Settings > Privacy & Security > Accessibility.
+
+On Windows and Linux, `keys`, `shortcut` and `open` with `-a` cannot run: those buttons show greyed out with "macOS only" under the label. `http`, `url` and `exec` work everywhere, so that is where your portable buttons go. See [Platforms](#platforms).
 
 **Dedicated macro pad:** open a screen with `&pages=macro,agents` and it shows only those pages. An old Android phone makes a good stand-alone macro pad and agent pager this way. `&pages=all` resets it.
 
@@ -148,7 +155,7 @@ Configured under `integrations` in `config.json` (see `config.example.json` for 
 |---|---|---|
 | Search Console | `GSC_SERVICE_ACCOUNT_FILE` (path to the service account JSON) | Add the service account's email as a user on each property. `properties` takes host names; Spareglass finds the matching domain or URL-prefix property. Data runs through yesterday. |
 | App Store Connect | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_FILE` (path to the `.p8`), `ASC_VENDOR_NUMBER` | Installs and updates come from the daily Sales reports (vendor number: Payments and Financial Reports). Ratings come from the public App Store lookup for the `countries` you list. Crash-free rate is not exposed by the API, so it shows "unread". |
-| Apple release blockers | none | The Developer ID certificate is read from the Mac's keychain (`security find-certificate`). Membership expiry has no API: it shows "unread" next to your expected date, or the date you set as `membership.verified` after checking developer.apple.com/account. A pending agreement is detected from App Store Connect's "required agreement" error. Days remaining turn amber at 45 and red at 14. |
+| Apple release blockers | none | The Developer ID certificate is read from the Mac's keychain (`security find-certificate`); on Windows and Linux set `integrations.apple.developerIdCert.pem` to a certificate file instead, or the row stays "unread" and says why. Membership expiry has no API: it shows "unread" next to your expected date, or the date you set as `membership.verified` after checking developer.apple.com/account. A pending agreement is detected from App Store Connect's "required agreement" error. Days remaining turn amber at 45 and red at 14. |
 | GitHub | `GITHUB_TOKEN` | A fine-grained token with read access to pull requests, contents and commit statuses. Alerts when a new review is requested or a PR's checks start failing. |
 | Sparkle | none | Reads each appcast and alerts when a new build is published. `adoption` counts people per `app_build` on `app_launched` in PostHog over 7 days and shows the share on the newest build. |
 
@@ -158,13 +165,13 @@ Refresh cadence: GitHub every 5 minutes, Sparkle every 15, the rest every 30.
 
 ## 8. The screens
 
-**Away from home, or if the Wi-Fi link doesn't connect:** install Tailscale on the phone, sign in with the same account as the Mac, and use the Tailscale link `npm run url` prints. Spareglass prints it automatically when Tailscale is running on the Mac. If the Mac uses a Tailscale exit node, turn on "Allow Local Network Access" or the home Wi-Fi link stops working.
+**Away from home, or if the Wi-Fi link doesn't connect:** install Tailscale on the phone, sign in with the same account as the computer running Spareglass, and use the Tailscale link `npm run url` prints. Spareglass prints it automatically when Tailscale is running there. If that machine uses a Tailscale exit node, turn on "Allow Local Network Access" or the home Wi-Fi link stops working.
 
 **Full screen:** iPhone: open Spareglass from its home-screen icon. Android and TV browsers: Options > Full screen (on phones it also locks to landscape where the browser allows).
 
 **Keep the screen on:** Options > Keep screen on (on by default). It uses the Screen Wake Lock API on HTTPS pages, and a hidden silent looping video on plain HTTP, where browsers don't offer the API. Browsers only start the video after a tap, so tap once after opening Spareglass. Options shows which method is active.
 
-**HTTPS and installing as an app:** Chrome on Android only installs a real app from an `https://` page; on `http://` it adds a shortcut. Double-click **Enable HTTPS.command** (or run `tailscale serve --bg 8787`) to give Spareglass a private `https://<mac>.<tailnet>.ts.net` address through Tailscale Serve. Only devices on your tailnet can open it; nothing is public. `npm run url` lists it first once it's set up. Undo with `tailscale serve reset`.
+**HTTPS and installing as an app:** Chrome on Android only installs a real app from an `https://` page; on `http://` it adds a shortcut. Run `npm run https` (on macOS that is also **Enable HTTPS.command**; on Windows and Linux it finds `tailscale` for you, or run `tailscale serve --bg 8787` by hand) to give Spareglass a private `https://<mac>.<tailnet>.ts.net` address through Tailscale Serve. Only devices on your tailnet can open it; nothing is public. `npm run url` lists it first once it's set up. Undo with `tailscale serve reset`.
 
 ### iPhone
 1. Same Wi-Fi as the Mac. Open the printed `http://<name>.local:8787/?t=...` link in **Safari**.
@@ -232,16 +239,43 @@ src/events.js          SSE hub and alert feed
 src/agents.js          Agent Watcher state, Away mode decisions
 src/ikuna.js           MCP stdio client, focus state
 src/tickers.js         business ticker sources and change alerts
-src/actions.js         actions, macro pad, key presses, webhooks
+src/actions.js         actions and the macro pad: which ones this platform can run
+src/platform.js        platform adapters: keystrokes, open, battery, keychain, login service
 src/integrations.js    Search Console, App Store Connect, Apple release blockers, GitHub, Sparkle
 src/usage.js           Claude Code, Codex and Antigravity token logs; Cursor and Grok activity
 src/posthog.js         HogQL queries
 src/store.js           settings and ticker history in data/
 src/system.js          battery / load / memory
 hooks/spareglass-hook.mjs  Claude Code hook + Codex notify bridge (never blocks an agent if Spareglass is down)
-scripts/               LaunchAgent and hook installers
+scripts/               login service (LaunchAgent / systemd / Task Scheduler) and hook installers
 public/                screen UI (ES2017, flexbox only, for old TV and Android browsers)
 tizen/                 Samsung TV app
 demo/run.mjs           demo mode with made-up data (npm run demo)
 test/                  node:test suites
 ```
+
+---
+
+## Platforms
+
+One server, three operating systems. The screens are browsers, so they are the same everywhere.
+
+| Feature | macOS | Windows | Linux |
+|---|---|---|---|
+| Dashboard, agents, costs, analytics, tickers, GitHub, Sparkle | yes | yes | yes |
+| Agent Watcher hooks and Away mode | yes | yes | yes |
+| Macro pad: webhooks, links, `exec` commands | yes | yes | yes |
+| Macro pad: keystrokes (`keys`), Shortcuts (`shortcut`), open an app by name (`open` with `-a`) | yes | no | no |
+| Opening a folder (session "Editor") | in the app you choose | in the default app | in the default app |
+| Battery on the host page | `pmset` | WMI | `/sys/class/power_supply` |
+| Load average | yes | no (shows a dash) | yes |
+| Developer ID certificate | keychain | certificate file | certificate file |
+| Start at login | LaunchAgent | Task Scheduler | systemd user unit |
+
+**What "no" looks like.** A button this machine cannot run still appears on the pad, greyed out, with the reason under its label (`macOS only`, or `not installed here` when an `exec` command is missing). Pressing one returns that same sentence instead of a server error, and nothing is spawned. The `/api/data` payload carries the same information (`platform.features`, and `unsupported` on the affected actions and macro buttons), so a screen can always explain itself.
+
+**Defaults per platform.** macOS starts with the AppleScript macro pad and its `pmset` actions. Windows starts with a portable pad plus a **Lock screen** button (`rundll32.exe user32.dll,LockWorkStation`, the nearest thing to the Mac's "Sleep display"), and Linux with the portable pad alone, because the macOS defaults would be dead buttons there. Add your own `exec`, `http` and `url` buttons in `config.json`. A `config.json` written on a Mac still works everywhere: the Mac-only buttons simply show as unavailable.
+
+**Windows notes.** `npm run install-agent` creates a Task Scheduler entry that runs `Start Spareglass.cmd` at logon; remove it with `npm run uninstall-agent`. Allow Node through Windows Firewall on the private network the first time Windows asks, or phones can't reach it. `data\token` holds the screen token as on macOS, but Windows ignores the file mode it is written with, so its protection is the folder's ACL: keep the checkout under your user profile if that matters to you. The agent hooks are Node scripts and work the same, so `npm run install-hooks` is all the Agent Watcher needs.
+
+**Linux notes.** `npm run install-agent` writes `~/.config/systemd/user/spareglass.service` and enables it. It restarts on a crash; to survive logout, `sudo loginctl enable-linger $USER`. Without systemd, `./start-spareglass.sh` runs it in the background with `nohup`.
