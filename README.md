@@ -2,7 +2,7 @@
 
 <h1 align="center">Spareglass</h1>
 
-<p align="center">Turn the old phones and TVs in your drawer into always-on screens for your Mac:<br>your AI agents, your numbers, and a remote control, at a glance from across the room.</p>
+<p align="center">Turn the old phones and TVs in your drawer into always-on screens for your computer:<br>your AI agents, your numbers, and a remote control, at a glance from across the room.</p>
 
 <p align="center"><img src="docs/screenshots/phone-agents.png" width="720" alt="Spareglass on a phone in landscape: agent sessions, with a permission request you can allow or deny"></p>
 
@@ -10,13 +10,13 @@
 
 You run Claude Code, Codex and Antigravity all day, ship apps, and watch analytics and revenue. All of that lives in terminals and browser tabs that are hidden behind whatever you're working on. Meanwhile there's an iPhone in a drawer, an Android from 2018, and a TV on the wall.
 
-Spareglass runs a small server on your Mac and gives every spare screen a job:
+Spareglass runs a small server on your Mac, PC or Linux box and gives every spare screen a job:
 
 - **See your agents.** Every Claude Code, Codex, Antigravity, Cursor and Grok session, what it's doing, and which one needs you. Approve or deny a Claude Code permission request from the phone on your desk.
 - **Know what they cost.** Tokens and estimated spend per tool and per model, today and over 7 days, read straight from the agents' local logs.
 - **Keep your numbers in view.** PostHog analytics and whole dashboards, Paddle or Stripe MRR and revenue, signups, Search Console, App Store installs and ratings, Sparkle update adoption.
 - **Catch what breaks a release.** Developer ID certificate and membership expiry, App Store review state, pending agreements, GitHub PRs waiting for you or failing checks.
-- **Control the Mac.** A macro pad with pages of big buttons: media, apps, keystrokes, Shortcuts, webhooks.
+- **Control the computer.** A macro pad with pages of big buttons: media, apps, keystrokes, Shortcuts, webhooks. Keystrokes, Shortcuts and opening an app by name are macOS-only; webhooks, links and your own commands work everywhere.
 
 ## Screenshots
 
@@ -37,7 +37,7 @@ Open http://localhost:8787/?t=demo (add `&mode=tv` for the TV layout). The demo 
 
 ## Set it up for real
 
-Needs Node 18 or newer. Mac-side features (macro pad, keychain, login agent) need macOS.
+Needs Node 18 or newer. It runs on macOS, Windows and Linux; the screens are just browsers, so nothing changes there.
 
 ```bash
 cp .env.example .env                 # your API keys, all optional
@@ -46,11 +46,53 @@ npm test
 npm run install-agent                # starts at login, restarts on crash, prints the links for your screens
 ```
 
-Or double-click **Start Spareglass.command**. Then open the printed link on each screen:
+Then open the printed link on each screen:
 
 - **iPhone:** open it in Safari, Share > Add to Home Screen, and launch it from the icon for full screen.
-- **Android:** open the IP-address link in Chrome. For a real installable app, double-click **Enable HTTPS.command** and use the `https://` link (needs Tailscale).
+- **Android:** open the IP-address link in Chrome. For a real installable app, run `npm run https` and use the `https://` link (needs Tailscale).
 - **Samsung TV:** open the link with `&mode=tv` in the TV's browser, or build the small Tizen app with `npm run tizen`.
+
+### macOS
+
+Double-click **Start Spareglass.command**, or run `npm run start`. `npm run install-agent` installs a LaunchAgent so it starts at login. Logs go to `data/spareglass.log`.
+
+### Windows
+
+Double-click **Start Spareglass.cmd** (it starts the server in a minimised window and prints the links), or in PowerShell:
+
+```powershell
+npm start                            # foreground, Ctrl+C to stop
+npm run install-agent                # a Task Scheduler entry that starts it at logon
+npm run uninstall-agent              # removes that entry
+```
+
+Logs go to `data\spareglass.log`. Opening it from a phone works over the network name or the printed IP link; allow Node through Windows Firewall for the private network the first time it asks.
+
+### Linux
+
+```bash
+./start-spareglass.sh                # background, prints the links
+npm run install-agent                # a systemd user unit (spareglass.service)
+npm run uninstall-agent              # removes it
+```
+
+The unit starts with your session and restarts on a crash. `journalctl --user -u spareglass -f` shows the log. To keep it running when you log out: `sudo loginctl enable-linger $USER`. No systemd? `./start-spareglass.sh` writes `data/spareglass.log`.
+
+### What works where
+
+The data pages (agents, tokens, costs, analytics, dashboards, business, apps, GitHub, Sparkle) are plain Node and work the same everywhere. The Mac-control parts degrade to a marked button instead of failing:
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Dashboard, agents, costs, analytics, tickers | yes | yes | yes |
+| Macro pad: webhooks, links, `exec` commands | yes | yes | yes |
+| Macro pad: keystrokes, Shortcuts, open an app by name | yes | no | no |
+| Agent Watcher hooks (Claude Code, Codex) | yes | yes | yes |
+| Battery and load on the host page | yes | battery only | yes |
+| Developer ID certificate from the keychain | yes | certificate file only | certificate file only |
+| Start at login | LaunchAgent | Task Scheduler | systemd user unit |
+
+A button this machine cannot run still shows on the pad, greyed out with the reason ("macOS only", "not installed here"), so a port never looks like a bug. On Windows and Linux, `integrations.apple.developerIdCert.pem` can point at a certificate file to fill in the Release page without a keychain.
 
 To see agent status live and approve requests from a screen, run `npm run install-hooks` (or double-click **Install Agent Hooks.command**). It adds Spareglass's hooks to Claude Code and Codex, backs up both settings files first, and `npm run uninstall-hooks` removes them again.
 
@@ -72,7 +114,7 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
 | **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, read from their logs. With the hooks installed, Claude Code and Codex sessions also show working / needs you / done live, and **Away mode** lets you allow or deny permission requests from the screen |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
-| **Mac** | Battery, load, memory, quick actions, screen options |
+| **This machine** | Battery, load, memory, quick actions, screen options |
 
 Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones rotate through them; the TV shows one section at a time as cards. Every page has an Options button for keeping the screen on, full screen, sounds and which pages that screen shows.
 
@@ -86,8 +128,8 @@ Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones r
 
 ## Privacy and security
 
-- Runs on your Mac and your home network. No account, no cloud, no telemetry.
-- Agent usage comes from the agents' own log files on your Mac. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
+- Runs on your own machine and your home network. No account, no cloud, no telemetry.
+- Agent usage comes from the agents' own log files on that machine. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
 - Every API call needs a random access token. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
 - For access away from home, use Tailscale instead of opening a port.
 
@@ -95,16 +137,11 @@ Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones r
 
 What Spareglass does not do, and what it needs around it. Each item below is checked against the code in this repo.
 
-**The Mac side is macOS only.** The server is plain Node and starts anywhere Node 18.17 runs, but everything that touches the Mac is AppleScript or a macOS binary:
+**Some of the controls are macOS only.** The server and every data page run on macOS, Windows and Linux (the "What works where" table above has the matrix). What a port cannot have is the Mac itself, and those pieces say so on the screen instead of failing:
 
-- media, volume, sleep display, apps, keystrokes and Shortcuts come from `src/config.js` (lines 53-63, plus the default macro pages at 66-91) and run through `src/actions.js` (`shortcuts run`, `open` and `osascript` at 31-40);
-- **Open** and **Editor** on a session use `open -a` (`src/app.js:264-273`);
-- the Developer ID certificate is read from the keychain with `security find-certificate` (`src/integrations.js:278`);
-- battery is `pmset -g batt`, guarded to macOS, so any other platform shows no battery (`src/system.js:19-26`);
-- starting at login is a LaunchAgent (`scripts/install-launchd.sh`), and the double-click helpers are `.command` files;
-- the Focus page needs the Ikuna macOS app (`src/ikuna.js`), and the Tailscale CLI is looked for inside `/Applications/Tailscale.app` first (`src/app.js:84`).
-
-**Windows is not supported yet.** `node server.js` runs and the agent log readers work, because they go through `os.homedir()`, but there is no login agent, no `.command` helpers, no keychain, no macro buttons, and the `<hostname>.local` link in the printed URLs does not resolve. [#1](https://github.com/RobertoHanas/spareglass/issues/1) is the port plan; none of it is written.
+- keystrokes (`osascript`), Shortcuts (`shortcuts run`) and opening an app by name (`open -a`) exist only on macOS: `src/platform.js` answers 501 elsewhere and the button shows greyed out with "macOS only" under it. **Open** on a session is one of those; **Editor** opens the folder in the default app instead.
+- the Developer ID certificate comes from the keychain (`security find-certificate`) on macOS only; elsewhere set `integrations.apple.developerIdCert.pem` to a certificate file, or the row stays unread and says why.
+- the Focus page needs the Ikuna macOS app (`src/ikuna.js`), so it stays off elsewhere.
 
 **What a screen can show.**
 
@@ -117,27 +154,27 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 
 **What it needs on the network.**
 
-- It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js:138-139`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the Mac.
-- The phone or TV has to be able to reach the Mac: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
-- The printed links include `<hostname>.local` (`src/app.js:47-48`), which needs mDNS. macOS advertises it; older Android does not resolve it, so use the IP link there.
+- It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the machine.
+- The phone or TV has to be able to reach that machine: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
+- The printed links include a name (`<hostname>.local` on macOS, the machine name on Windows) next to the IP links. macOS advertises `.local`; older Android does not resolve it, so use the IP link there. Linux gets the IP links only.
 - HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1349`, `1410`); a silent looping video is the fallback for keeping the screen on.
-- The agent hooks post to `127.0.0.1`, so they only work on the Mac itself.
+- The agent hooks post to `127.0.0.1`, so they only work on the machine running the server.
 - Static files are served without the token; `/api/` needs it (`src/app.js:350-358`). The token rides in the screen URL as `?t=` and is copied into the manifest's `start_url`, so it sits in browser history and in the home-screen install.
-- The Mac has to be awake with the process running. When it sleeps, screens keep the last data and show "Mac offline" until it comes back.
+- The machine has to be awake with the process running. When it sleeps, screens keep the last data and show "<name> offline" until it comes back.
 
 **It is read-only, and that shapes the product.** It reads agent logs, PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and whatever you point a ticker at. It writes back to none of them. So:
 
 - you cannot prompt an agent, stop a session, or answer anything except a Claude Code permission request from a screen;
 - you cannot comment on a PR, mark a notification read, or change anything in PostHog;
-- configuration lives in `config.json` and `.env` on the Mac, so a change means editing the file and restarting; the Options sheet only writes `data/settings.json` (`src/store.js:31-40`);
+- configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet only writes `data/settings.json` (`src/store.js:31-40`);
 - those settings are shared by every screen, so Away mode is one switch for the whole house and any screen holding the token can approve a tool call (`src/agents.js:92-128`);
 - sessions and alerts live in memory, so a restart clears them. Only settings and ticker history survive in `data/`.
 
 **The numbers are estimates.**
 
 - Token counts come from the agents' own logs, so a tool that writes no log shows nothing, and Cursor and Grok write no token counts at all, only activity (`src/usage.js:121-127`).
-- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js:35-51`), not your bill, and a model with no matching price rule counts as $0 in the total.
-- "Today" on the token and cost pages starts at the Mac's local midnight (`src/usage.js:20-25`); "today" on the PostHog pages follows the project's timezone in PostHog (`src/posthog.js:29-34`). On a Mac far from the project's timezone those are different days.
+- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js`), not your bill, and a model with no matching price rule counts as $0 in the total.
+- "Today" on the token and cost pages starts at the host's local midnight (`src/usage.js:20-25`); "today" on the PostHog pages follows the project's timezone in PostHog (`src/posthog.js:29-34`). On a Mac far from the project's timezone those are different days.
 
 ## Documentation
 
