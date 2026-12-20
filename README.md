@@ -91,13 +91,61 @@ Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones r
 - Every API call needs a random access token. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
 - For access away from home, use Tailscale instead of opening a port.
 
+## Limitations
+
+What Spareglass does not do, and what it needs around it. Each item below is checked against the code in this repo.
+
+**The Mac side is macOS only.** The server is plain Node and starts anywhere Node 18.17 runs, but everything that touches the Mac is AppleScript or a macOS binary:
+
+- media, volume, sleep display, apps, keystrokes and Shortcuts come from `src/config.js` (lines 53-63, plus the default macro pages at 66-91) and run through `src/actions.js` (`shortcuts run`, `open` and `osascript` at 31-40);
+- **Open** and **Editor** on a session use `open -a` (`src/app.js:264-273`);
+- the Developer ID certificate is read from the keychain with `security find-certificate` (`src/integrations.js:278`);
+- battery is `pmset -g batt`, guarded to macOS, so any other platform shows no battery (`src/system.js:19-26`);
+- starting at login is a LaunchAgent (`scripts/install-launchd.sh`), and the double-click helpers are `.command` files;
+- the Focus page needs the Ikuna macOS app (`src/ikuna.js`), and the Tailscale CLI is looked for inside `/Applications/Tailscale.app` first (`src/app.js:84`).
+
+**Windows is not supported yet.** `node server.js` runs and the agent log readers work, because they go through `os.homedir()`, but there is no login agent, no `.command` helpers, no keychain, no macro buttons, and the `<hostname>.local` link in the printed URLs does not resolve. [#1](https://github.com/RobertoHanas/spareglass/issues/1) is the port plan; none of it is written.
+
+**What a screen can show.**
+
+- 4 PostHog dashboards, 12 tiles per dashboard (`src/posthog.js:239-248`), and 4 tiles on a page on a phone or 6 on the TV (`public/app.js:729`). Tiles past 12 are dropped without a hint.
+- An insight draws as a number, a trend line, a funnel, bars or a small table. Other PostHog chart types show "This chart type shows in PostHog only" (`public/app.js:265`), and a trend keeps 4 series and its last 30 points.
+- GitHub lists the first 3 PRs of each list (`public/app.js:392-396`) while the counters above them count every one.
+- Agents shows 8 sessions, 5 on the TV (`public/app.js:519`), and the log reader keeps the newest 16 (`src/usage.js:296`).
+- 10 alerts at a time (`src/app.js:226`).
+- Nothing on the board is a link. The server works out the URL of a dashboard, an insight and a PR, but the screens never render it, so you cannot open what you are looking at from the screen.
+
+**What it needs on the network.**
+
+- It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js:138-139`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the Mac.
+- The phone or TV has to be able to reach the Mac: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
+- The printed links include `<hostname>.local` (`src/app.js:47-48`), which needs mDNS. macOS advertises it; older Android does not resolve it, so use the IP link there.
+- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1349`, `1410`); a silent looping video is the fallback for keeping the screen on.
+- The agent hooks post to `127.0.0.1`, so they only work on the Mac itself.
+- Static files are served without the token; `/api/` needs it (`src/app.js:350-358`). The token rides in the screen URL as `?t=` and is copied into the manifest's `start_url`, so it sits in browser history and in the home-screen install.
+- The Mac has to be awake with the process running. When it sleeps, screens keep the last data and show "Mac offline" until it comes back.
+
+**It is read-only, and that shapes the product.** It reads agent logs, PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and whatever you point a ticker at. It writes back to none of them. So:
+
+- you cannot prompt an agent, stop a session, or answer anything except a Claude Code permission request from a screen;
+- you cannot comment on a PR, mark a notification read, or change anything in PostHog;
+- configuration lives in `config.json` and `.env` on the Mac, so a change means editing the file and restarting; the Options sheet only writes `data/settings.json` (`src/store.js:31-40`);
+- those settings are shared by every screen, so Away mode is one switch for the whole house and any screen holding the token can approve a tool call (`src/agents.js:92-128`);
+- sessions and alerts live in memory, so a restart clears them. Only settings and ticker history survive in `data/`.
+
+**The numbers are estimates.**
+
+- Token counts come from the agents' own logs, so a tool that writes no log shows nothing, and Cursor and Grok write no token counts at all, only activity (`src/usage.js:121-127`).
+- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js:35-51`), not your bill, and a model with no matching price rule counts as $0 in the total.
+- "Today" on the token and cost pages starts at the Mac's local midnight (`src/usage.js:20-25`); "today" on the PostHog pages follows the project's timezone in PostHog (`src/posthog.js:29-34`). On a Mac far from the project's timezone those are different days.
+
 ## Documentation
 
 The [guide](docs/guide.md) covers everything in detail: Agent Watcher and Away mode, PostHog projects and dashboards, the macro pad, ticker types, ops integrations, each screen type, the API and the code layout.
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `npm test` before sending a change. Code in `public/` must stay ES2017 (`npx acorn --ecma2017 public/app.js` checks it), because it has to run on old TV and phone browsers.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running from a checkout, the house rules, and what a good change looks like. Run `npm test` before sending a change. Code in `public/` must stay ES2017 (`npx acorn --ecma2017 public/app.js` checks it), because it has to run on old TV and phone browsers.
 
 ## License
 
