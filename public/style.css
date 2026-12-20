@@ -480,3 +480,7 @@ body.night .gear { opacity: 0.6; }
   .gear { top: 10px; right: auto; left: 10px; }
 }
 body.tv .gear { top: 14px; right: 18px; left: auto; bottom: auto; }
+
+/* Buttons this platform cannot run: still visible, clearly unavailable. */
+.key.off, .btn.off { opacity: .38; }
+.key .knote { display: block; font-size: 10px; color: var(--warn); margin-top: 3px; letter-spacing: .02em; }
