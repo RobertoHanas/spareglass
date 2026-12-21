@@ -146,7 +146,7 @@ test('release blockers: keychain certificate, membership never guessed, reviews 
   const calls = [];
   const run = async (cmd, args) => { calls.push([cmd, ...args]); return { stdout: pem }; };
   const r = await collectRelease({ developerIdCert: { expected: validTo }, membership: { expected: '2027-05-15' } }, {
-    run, now: NOW, appStore: { apps: [{ name: 'My App', latest: { version: '1.2', state: 'IN_REVIEW' } }], agreement: 'ok' },
+    run, now: NOW, platform: 'darwin', appStore: { apps: [{ name: 'My App', latest: { version: '1.2', state: 'IN_REVIEW' } }], agreement: 'ok' },
   });
   assert.deepEqual(calls[0], ['security', 'find-certificate', '-a', '-c', 'Developer ID Application', '-p']);
   const [cert, membership] = r.dates;
@@ -159,16 +159,16 @@ test('release blockers: keychain certificate, membership never guessed, reviews 
   assert.deepEqual(r.reviews, [{ name: 'My App', version: '1.2', state: 'IN_REVIEW', error: null }]);
   assert.deepEqual(r.agreements, { state: 'ok' });
 
-  const mismatch = await collectRelease({ developerIdCert: { expected: '2027-06-30' } }, { run, now: NOW });
+  const mismatch = await collectRelease({ developerIdCert: { expected: '2027-06-30' } }, { run, now: NOW, platform: 'darwin' });
   assert.equal(mismatch.dates[0].matchesExpected, false);
   assert.equal(mismatch.agreements.state, 'unread');
 
-  const broken = await collectRelease({ developerIdCert: { expected: '2027-06-30' } }, { run: async () => { throw new Error('no keychain'); }, now: NOW });
+  const broken = await collectRelease({ developerIdCert: { expected: '2027-06-30' } }, { run: async () => { throw new Error('no keychain'); }, now: NOW, platform: 'darwin' });
   assert.equal(broken.dates[0].unread, true);
   assert.equal(broken.dates[0].note, 'Keychain could not be read');
   assert.equal(broken.dates[0].expectedDaysLeft, 193);
 
-  const verified = await collectRelease({ membership: { verified: '2027-05-15' } }, { run, now: NOW });
+  const verified = await collectRelease({ membership: { verified: '2027-05-15' } }, { run, now: NOW, platform: 'darwin' });
   assert.equal(verified.dates[1].daysLeft, 147);
 });
 

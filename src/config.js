@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { platformFamily } from './platform.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,6 +91,28 @@ export const DEFAULT_MACRO = {
   ],
 };
 
+// Windows and Linux defaults: only buttons every platform can run. The macOS
+// defaults above drive AppleScript, `open -a` and `pmset`, which do not exist
+// there, so a fresh install there starts with a pad that works and you add your
+// own `exec`, `http` and `url` buttons in config.json.
+export const PORTABLE_ACTIONS = [];
+
+const POSTHOG_BUTTON = { id: 'm-posthog', label: 'PostHog', icon: '▲', color: 'violet', type: 'url', value: 'https://eu.posthog.com' };
+
+export const PORTABLE_MACRO = { pages: [
+  { name: 'Apps', buttons: [{ ...POSTHOG_BUTTON }] },
+] };
+
+// Windows can lock the screen with no dependency, which is the closest thing to
+// the Mac's "Sleep display" button. Media and volume keys would need SendKeys
+// and only work when the focused app handles them, so they stay out.
+export const WINDOWS_MACRO = { pages: [
+  { name: 'Apps', buttons: [{ ...POSTHOG_BUTTON }] },
+  { name: 'Windows', buttons: [
+    { id: 'w-lock', label: 'Lock screen', icon: '⏻', color: 'gray', type: 'exec', cmd: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] },
+  ] },
+] };
+
 // Added in front of the macro pages when the Ikuna focus source is enabled and
 // the pages don't already have focus buttons.
 export const FOCUS_MACRO_PAGE = { name: 'Focus', buttons: [
@@ -126,13 +149,18 @@ export function loadOrCreateToken(root) {
   return token;
 }
 
-export function loadConfig({ root = ROOT, env = process.env } = {}) {
+export function loadConfig({ root = ROOT, env = process.env, platform = process.platform } = {}) {
   const envPath = path.join(root, '.env');
   const fileEnv = fs.existsSync(envPath) ? parseEnv(fs.readFileSync(envPath, 'utf8')) : {};
   const e = { ...fileEnv, ...env };
 
   const cfgPath = path.join(root, 'config.json');
   const user = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : {};
+
+  // macOS keeps the AppleScript and `open -a` defaults; other platforms start
+  // with the portable ones and get their own buttons in config.json.
+  const family = platformFamily(platform);
+  const mac = family === 'darwin';
 
   const base = {
     port: Number(e.SPAREGLASS_PORT) || 8787,
@@ -151,8 +179,8 @@ export function loadConfig({ root = ROOT, env = process.env } = {}) {
     antigravity: { enabled: true, dirs: ['~/.gemini/antigravity/brain', '~/.gemini/antigravity-cli/brain'] },
     activity: { cursor: '~/.cursor/projects', grok: '~/.grok/agent-host-daemon/projects' },
     pricing: DEFAULT_PRICING,
-    actions: DEFAULT_ACTIONS,
-    macro: DEFAULT_MACRO,
+    actions: mac ? DEFAULT_ACTIONS : PORTABLE_ACTIONS,
+    macro: mac ? DEFAULT_MACRO : (family === 'win32' ? WINDOWS_MACRO : PORTABLE_MACRO),
     tickers: [],
     tickerSeconds: 120,
     ikuna: { enabled: false, command: 'npx', args: ['-y', 'ikuna-mcp'], goalMinutes: 240, driftSwitches: 8, pollSeconds: 60 },
