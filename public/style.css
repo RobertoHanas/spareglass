@@ -521,3 +521,13 @@ body.tv .aprompt { font-size: 16px; }
 body.tv .ameta { font-size: 15px; }
 body.tv .ctx-bar { height: 7px; }
 body.tv .pmark { font-size: 18px; }
+
+/* Phase 2: question options, free-text reply, desk panel tuning */
+.qopts { display: flex; flex-wrap: wrap; margin: 8px -4px 0; }
+.qopt { margin: 4px; }
+.qreply { display: flex; align-items: center; margin-top: 8px; }
+.qinput { flex: 1 1 auto; min-width: 0; background: #0a0d11; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--text); font: inherit; font-size: 13px; padding: 7px 10px; outline: none; }
+.qinput:focus { border-color: var(--accent); }
+.qreply .btn { margin-left: 8px; }
+.qreply .pcount { margin-left: 8px; }

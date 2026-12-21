@@ -7,7 +7,7 @@
 | Phase | Focus | Status | Progress |
 |---|---|---|---|
 | **Phase 1 — Now** | Read-only glanceability & stable Needs-you board | **Done** (`feat/phase-1-needs-you`) | `6 / 6` |
-| **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | Up next | `0 / 3` |
+| **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | **Done** (`feat/phase-2-pairing-and-control`) | `3 / 3` |
 | **Phase 3 — Soon** | Harness adapters, subagents & session control | Planned | `0 / 5` |
 | **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | Planned | `0 / 4` |
 | **Icebox** | Low-priority / reconsider | Parked | `5 items` |
@@ -27,11 +27,11 @@ Zero new security surface; immediately upgrades every spare phone and TV.
 
 ---
 
-## Phase 2 — Next · Security & safe remote answers `0/3`
+## Phase 2 — Next · Security & safe remote answers `3/3`
 
-- [ ] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`priority 89/100`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
-- [ ] **Surface tuning** (`priority 87/100`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
-- [ ] **Answer questions & permissions** (`priority 87/100`) — Exact options + free text on phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
+- [x] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`priority 89/100`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
+- [x] **Surface tuning** (`priority 87/100`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
+- [x] **Answer questions & permissions** (`priority 87/100`) — Exact options + free text on phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
 
 ---
 
