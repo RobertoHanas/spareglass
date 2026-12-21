@@ -58,8 +58,8 @@ export function normalizeMacro(macro) {
   return pages;
 }
 
-export function createActions(defs = [], { run = execFileP, fetchImpl = fetch, custom = {}, cooldownMs = 1500, now = () => Date.now(), platform = createPlatform() } = {}) {
-  const plat = typeof platform === 'string' ? createPlatform({ platform, run }) : platform;
+export function createActions(defs = [], { run = execFileP, fetchImpl = fetch, custom = {}, cooldownMs = 1500, now = () => Date.now(), platform = createPlatform(), env = process.env } = {}) {
+  const plat = typeof platform === 'string' ? createPlatform({ platform, run, env }) : platform;
   const map = new Map();
   for (const d of defs) if (d && d.id) map.set(asString(d.id), d);
   const last = new Map();
