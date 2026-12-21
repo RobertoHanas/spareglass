@@ -12,6 +12,7 @@ import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
 import { AgentHub } from './agents.js';
+import { HarnessRegistry } from './harnesses.js';
 import { PairingManager, scopeAllows } from './pairing.js';
 import { JsonStore, DEFAULT_SETTINGS, validateSettings } from './store.js';
 import { TickerService } from './tickers.js';
@@ -144,7 +145,8 @@ export function createApp(config, deps = {}) {
     events.send('focus', focusState);
   }
 
-  // ---- Agents ----
+  // ---- Agents & Harnesses ----
+  const harnesses = deps.harnesses || new HarnessRegistry({ plat, run });
   const agentStore = deps.agentStore !== undefined ? deps.agentStore : new JsonStore(path.join(dataDir, 'agents.json'), { sessions: {} });
   const agents = deps.agents || new AgentHub({
     settings,
@@ -247,6 +249,7 @@ export function createApp(config, deps = {}) {
       errors: state.errors,
       system,
       platform: plat.report(),
+      harnesses: harnesses.list(),
       actions: actions.list(),
       macro,
       agents: agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() },
@@ -292,18 +295,7 @@ export function createApp(config, deps = {}) {
   }
 
   async function openFor(session, target) {
-    const cfg = settings();
-    if (target === 'editor') {
-      if (!session.cwd || !path.isAbsolute(session.cwd)) throw Object.assign(new Error('no folder for this session'), { status: 400 });
-      const [cmd, args] = plat.openFolder(cfg.editorApp, session.cwd);
-      await run(cmd, args, { timeout: 10000 });
-    } else {
-      // Bringing a named app forward is macOS-only; elsewhere the screens show
-      // the 501 this throws instead of a silent no-op.
-      const app = session.source === 'codex' && target !== 'terminal' ? 'Codex' : cfg.agentApp;
-      const [cmd, args] = plat.openApp(app);
-      await run(cmd, args, { timeout: 10000 });
-    }
+    return harnesses.focus(session, target, settings());
   }
 
   const routes = [
@@ -380,6 +372,31 @@ export function createApp(config, deps = {}) {
       return { ok: agents.dismiss(id) };
     }],
     ['POST', /^\/api\/agents\/([^/]+)\/seen$/, 'act', async (req, res, m) => ({ ok: agents.markSeen(decodeURIComponent(m[1])) })],
+    ['POST', /^\/api\/agents\/([^/]+)\/hide$/, 'act', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.hide', sessionId: id });
+      return { ok: agents.hide(id) };
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/interrupt$/, 'act', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      const s = agents.get(id);
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
+      await harnesses.interrupt(s, settings());
+      agents.markInterrupted(id);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.interrupt', sessionId: id });
+      return { ok: true };
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/stop$/, 'act', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      const s = agents.get(id);
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
+      const b = await readJson(req).catch(() => ({}));
+      if (!b.confirm) throw Object.assign(new Error('stop requires confirm: true'), { status: 400 });
+      await harnesses.stop(s, settings());
+      agents.markStopped(id);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.stop', sessionId: id });
+      return { ok: true };
+    }],
     ['POST', /^\/api\/agents\/([^/]+)\/open$/, 'act', async (req, res, m, auth) => {
       const s = agents.get(decodeURIComponent(m[1]));
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
@@ -468,6 +485,7 @@ export function createApp(config, deps = {}) {
     state,
     events,
     agents,
+    harnesses,
     pairing,
     tickers,
     integrations,

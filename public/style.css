@@ -531,3 +531,14 @@ body.tv .pmark { font-size: 18px; }
 .qinput:focus { border-color: var(--accent); }
 .qreply .btn { margin-left: 8px; }
 .qreply .pcount { margin-left: 8px; }
+
+/* Phase 3: subagent detail list & stop confirm */
+.sub-list { margin: 6px 0 0 17px; font-size: 12px; color: var(--dim); }
+.ny-tile .sub-list { margin-left: 0; }
+.sub-list summary { cursor: pointer; color: #b79cff; }
+.sub-list ul { margin: 4px 0 0; padding-left: 16px; }
+.sub-item { margin: 2px 0; }
+.sub-type { color: var(--faint); text-transform: uppercase; font-size: 10px; }
+.sub-st { color: var(--faint); font-size: 11px; }
+.sub-item.running .sub-st { color: var(--accent); }
+.stop-btn { color: var(--bad); }

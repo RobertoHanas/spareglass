@@ -45,7 +45,7 @@
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
     macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
-    screens: null, pairCode: null,
+    screens: null, pairCode: null, stopConfirm: null,
   };
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
@@ -517,6 +517,31 @@
     if (parts.length) h += '<div class="ameta">' + esc(parts.join(' · ')) + '</div>';
     return h;
   }
+  function renderSubagents(s) {
+    var list = s.subagentList;
+    if (!list || !list.length) return '';
+    var h = '<details class="sub-list"><summary>' + list.length + (list.length === 1 ? ' subagent' : ' subagents') + '</summary><ul>';
+    list.forEach(function (sub) {
+      h += '<li class="sub-item ' + esc(sub.status) + '"><span class="sub-type">' + esc(sub.type) + '</span> ' +
+        esc(sub.task) + ' <span class="sub-st">' + esc(sub.status) + '</span></li>';
+    });
+    return h + '</ul></details>';
+  }
+  function renderAgentActions(s) {
+    if (s.passive || !canAct()) return '';
+    var confirming = state.stopConfirm && state.stopConfirm.id === s.id && state.stopConfirm.until > Date.now();
+    var h = '<div class="aacts">';
+    if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
+    h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
+    if (s.cwd) h += '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>';
+    if (s.status === 'working' || s.status === 'attention') {
+      h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
+      h += '<button class="link stop-btn" data-agent-stop="' + esc(s.id) + '">' + (confirming ? 'Confirm stop?' : 'Stop') + '</button>';
+    }
+    h += '<button class="link" data-agent-hide="' + esc(s.id) + '">Hide</button>';
+    h += '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
+    return h;
+  }
   function renderPending(s, away) {
     var p = s.pending;
     if (!p) return '';
@@ -578,14 +603,9 @@
       if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       if (s.message) h += '<div class="amsg">' + esc(s.message) + '</div>';
       h += renderAgentMeta(s);
+      h += renderSubagents(s);
       h += renderPending(s, away);
-      if (!s.passive && canAct()) {
-        h += '<div class="aacts">';
-        if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
-        h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
-          (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
-          '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
-      }
+      h += renderAgentActions(s);
       h += '</div>';
     });
     return h + '</div></div>';
@@ -646,14 +666,9 @@
       if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       h += '<div class="amsg">' + esc(s.message) + '</div>';
       h += renderAgentMeta(s);
+      h += renderSubagents(s);
       h += renderPending(s, away);
-      if (!s.passive && canAct()) {
-        h += '<div class="aacts">';
-        if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
-        h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
-          (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
-          '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
-      }
+      h += renderAgentActions(s);
       h += '</div>';
     });
     h += '</div>';
@@ -1406,7 +1421,8 @@
 
   // ---------- interaction ----------
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
-    'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-pair-create', 'data-revoke-screen',
+    'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
+    'data-pair-create', 'data-revoke-screen',
     'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
@@ -1473,6 +1489,18 @@
       case 'data-agent-open': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/open', 'POST', { target: parts[1] }));
       case 'data-agent-dismiss': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/dismiss', 'POST'), true);
       case 'data-agent-seen': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/seen', 'POST'));
+      case 'data-agent-hide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/hide', 'POST'));
+      case 'data-agent-interrupt': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/interrupt', 'POST'));
+      case 'data-agent-stop': {
+        if (!state.stopConfirm || state.stopConfirm.id !== v || state.stopConfirm.until <= Date.now()) {
+          state.stopConfirm = { id: v, until: Date.now() + 4000 };
+          render();
+          setTimeout(function () { if (state.stopConfirm && state.stopConfirm.until <= Date.now()) { state.stopConfirm = null; render(); } }, 4100);
+          return undefined;
+        }
+        state.stopConfirm = null;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/stop', 'POST', { confirm: true }));
+      }
       case 'data-focus-start': state.peekUntil = 0; return feedback(t.el, api('/api/focus/start', 'POST', { minutes: Number(v) }), true);
       case 'data-focus-stop': return feedback(t.el, api('/api/focus/stop', 'POST'), true);
       case 'data-ph-project': return togglePhProject(v);
