@@ -9,7 +9,7 @@
 | **Phase 1 — Now** | Read-only glanceability & stable Needs-you board | **Done** (`feat/phase-1-needs-you`) | `6 / 6` |
 | **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | **Done** (`feat/phase-2-pairing-and-control`) | `3 / 3` |
 | **Phase 3 — Soon** | Harness adapters, subagents & session control | **Done** (`feat/phase-3-harnesses-and-control`) | `5 / 5` |
-| **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | Planned | `0 / 4` |
+| **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | **Done** (`feat/phase-4-resilience-and-queue`) | `4 / 4` |
 | **Icebox** | Low-priority / reconsider | Parked | `5 items` |
 
 ---
@@ -45,12 +45,12 @@ Zero new security surface; immediately upgrades every spare phone and TV.
 
 ---
 
-## Phase 4 — Later `0/4`
+## Phase 4 — Later `4/4`
 
-- [ ] **Crash / reboot restore** (`priority 70/100`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
-- [ ] **Opt-in notifications** (`priority 66/100`) — Needs-you only by default (off until enabled); click opens the agent card.
-- [ ] **TLS device identity** (`priority 65/100`) — Per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin`.
-- [ ] **Prompt & prompt queue** (`priority 59/100`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
+- [x] **Crash / reboot restore** (`priority 70/100`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
+- [x] **Opt-in notifications** (`priority 66/100`) — Needs-you only by default (off until enabled); click opens the agent card.
+- [x] **TLS device identity** (`priority 65/100`) — Per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin`.
+- [x] **Prompt & prompt queue** (`priority 59/100`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
 
 ---
 
