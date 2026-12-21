@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Spareglass — Interactive Roadmap</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000000;
+      --surface: #0b0e12;
+      --card: #10141a;
+      --line: #1e252e;
+      --text: #eef2f6;
+      --dim: #9aa5b1;
+      --faint: #67727e;
+      --accent: #7cc4ff;
+      --good: #5fd39a;
+      --warn: #ffc861;
+      --bad: #ff6b6b;
+      --violet: #b79cff;
+      accent-color: var(--good);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--line);
+    }
+    h1 { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -.4px; }
+    .sub { margin: 4px 0 0; color: var(--dim); font-size: 14px; }
+    .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    button {
+      font: inherit; font-size: 13px; color: var(--text); background: var(--card);
+      border: 1px solid var(--line); border-radius: 10px; padding: 7px 13px; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+    button.primary { border-color: #244b38; color: var(--good); background: #0b1b13; }
+
+    /* Summary progress */
+    .overall {
+      margin-top: 20px; padding: 16px 18px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 14px;
+    }
+    .overall-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .overall-top strong { font-size: 16px; font-weight: 500; }
+    .overall-top span { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+    progress { width: 100%; height: 8px; border-radius: 999px; overflow: hidden; display: block; }
+    @supports not (accent-color: #5fd39a) {
+      progress { -webkit-appearance: none; appearance: none; border: none; background: #1a2028; }
+      progress::-webkit-progress-bar { background: #1a2028; border-radius: 999px; }
+      progress::-webkit-progress-value { background: var(--good); border-radius: 999px; }
+      progress::-moz-progress-bar { background: var(--good); border-radius: 999px; }
+    }
+
+    .phase-cards {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px; margin-top: 14px;
+    }
+    .pcard {
+      text-align: left; padding: 11px 13px; border-radius: 12px;
+      background: var(--card); border: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .pcard.active { border-color: var(--accent); background: #0d1824; }
+    .pcard .pname { font-size: 13px; font-weight: 600; }
+    .pcard .pcount { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+    .pcard .pbar { height: 4px; background: #1a2028; border-radius: 2px; overflow: hidden; margin-top: 4px; }
+    .pcard .pbar > i { display: block; height: 100%; background: var(--good); }
+
+    /* Controls */
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      margin: 22px 0 18px;
+    }
+    .search {
+      flex: 1 1 220px; background: var(--surface); border: 1px solid var(--line);
+      color: var(--text); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 14px;
+    }
+    .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+    .seg button { border: 0; background: transparent; padding: 5px 11px; border-radius: 7px; color: var(--dim); }
+    .seg button.on { background: var(--card); color: var(--text); }
+
+    /* Phase sections */
+    .phase-block { margin-bottom: 26px; }
+    .phase-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+    }
+    .phase-head h2 { margin: 0; font-size: 17px; font-weight: 500; }
+    .phase-head .pmeta { font-size: 13px; color: var(--dim); }
+
+    .items { display: flex; flex-direction: column; gap: 8px; }
+    .item {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+      padding: 12px 14px; transition: border-color .15s, opacity .15s;
+    }
+    .item:hover { border-color: #2d3744; }
+    .item.done { opacity: .68; }
+    .item.done .ititle { text-decoration: line-through; color: var(--dim); }
+
+    .item-row { display: flex; align-items: flex-start; gap: 12px; }
+    .item-check { margin-top: 3px; width: 17px; height: 17px; flex: 0 0 auto; cursor: pointer; }
+    .item-body { flex: 1 1 auto; min-width: 0; }
+    .item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ititle { font-weight: 500; font-size: 15px; cursor: pointer; }
+    .idesc { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; }
+
+    .pill {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .pill.score-hi { color: #091d13; background: var(--good); }
+    .pill.score-mid { color: var(--accent); background: rgba(124,196,255,.15); }
+    .pill.score-lo { color: var(--dim); background: rgba(154,165,177,.14); }
+    .pill.dep { color: var(--warn); background: rgba(255,200,97,.12); font-weight: 500; }
+    .pill.rank { color: var(--faint); background: #141920; font-weight: 500; }
+
+    details.score-details { margin-top: 8px; }
+    details.score-details summary {
+      color: var(--faint); font-size: 12px; cursor: pointer; user-select: none;
+    }
+    .metrics {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+      font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums;
+    }
+    .metrics span {
+      background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px;
+    }
+
+    .nongoals {
+      margin-top: 32px; padding: 16px 18px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 14px;
+    }
+    .nongoals h2 { margin: 0 0 8px; font-size: 15px; font-weight: 500; color: var(--dim); text-transform: uppercase; letter-spacing: .8px; }
+    .nongoals ul { margin: 0; padding-left: 18px; color: var(--dim); font-size: 13.5px; }
+    .nongoals li { margin: 4px 0; }
+    .nongoals strong { color: var(--text); font-weight: 500; }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #10241a; color: var(--good);
+      border: 1px solid #26593e; border-radius: 10px; padding: 9px 14px; font-size: 13px;
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+    .empty { color: var(--faint); text-align: center; padding: 32px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Spareglass Roadmap</h1>
+        <p class="sub">Ranked 0–100% by RICE + Strategic Alignment · progress saves automatically in this browser</p>
+      </div>
+      <div class="head-actions">
+        <button class="primary" id="copy-md">Copy Markdown</button>
+        <button id="reset-btn">Reset to defaults</button>
+      </div>
+    </header>
+
+    <section class="overall" aria-label="Overall progress">
+      <div class="overall-top">
+        <strong>Overall Progress</strong>
+        <span id="overall-text">0 / 23 done (0%)</span>
+      </div>
+      <progress id="overall-bar" value="0" max="23"></progress>
+      <div class="phase-cards" id="phase-cards"></div>
+    </section>
+
+    <div class="controls">
+      <input class="search" id="search" type="search" placeholder="Filter roadmap items (e.g. pairing, TV, subagents)…" aria-label="Filter roadmap items">
+      <div class="seg" role="group" aria-label="Status filter">
+        <button class="on" data-status="all">All</button>
+        <button data-status="todo">Remaining</button>
+        <button data-status="done">Done</button>
+      </div>
+    </div>
+
+    <main id="board"></main>
+
+    <section class="nongoals" aria-label="Non-goals">
+      <h2>Non-goals</h2>
+      <ul>
+        <li><strong>Custom hardware / ESP32 / firmware / Bluetooth pairing</strong> — Spareglass is for screens you already own.</li>
+        <li><strong>Stack rewrites (Go, Flutter, bundlers)</strong> — Stays zero-dependency Node + ES2017 web pages.</li>
+        <li><strong>Cloud accounts, hosted sync, or telemetry</strong> — Local-only stays the promise.</li>
+        <li><strong>Remote prompting or MCP before pairing scopes</strong> — A wall TV must never be an unauthenticated terminal remote.</li>
+        <li><strong>Owning or spawning every agent session</strong> — Watches sessions you already run (opt-in resume only).</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const STORAGE_KEY = 'spareglass.roadmap.v1';
+
+    const PHASES = [
+      { id: 'now', label: 'Phase 1 — Now', sub: 'Read-only glanceability, zero new security risk' },
+      { id: 'next', label: 'Phase 2 — Next', sub: 'Per-screen security & safe remote answers' },
+      { id: 'soon', label: 'Phase 3 — Soon', sub: 'Deeper control & harness extensibility' },
+      { id: 'later', label: 'Phase 4 — Later', sub: 'Resilience, notifications, TLS & prompt queue' },
+      { id: 'icebox', label: 'Icebox', sub: 'Low-priority / parked' },
+    ];
+
+    const ITEMS = [
+      { id: 'needs-you', rank: 1, phase: 'now', done: true, title: 'Needs-you page + stable grid slots', desc: 'Fixed server-assigned spots across phone, TV, and browser; shows only working, asking, error, and finished-unseen agents (5s grace on clear).', r: 10, i: 10, c: 9, e: 7, a: 10 },
+      { id: 'unseen', rank: 2, phase: 'now', done: true, title: 'Finished-unseen state', desc: 'Striped tile until focused, marked seen, or tasked; persists in data/agents.json across restarts.', r: 9, i: 8, c: 10, e: 10, a: 10 },
+      { id: 'context-cost', rank: 3, phase: 'now', done: true, title: 'Context %, cost, turns & last prompt', desc: 'Filling progress bar (orange at 85%+), session tokens, estimated USD cost, turns, and truncated last prompt.', r: 9, i: 8, c: 9, e: 9, a: 10 },
+      { id: 'activity', rank: 7, phase: 'now', done: true, title: 'Activity states', desc: 'Clear icon + text activity (thinking, reading, editing, running, searching, planning, delegating, compacting, error).', r: 9, i: 6, c: 9, e: 10, a: 10 },
+      { id: 'demo-fleet', rank: 8, phase: 'now', done: true, title: 'Demo fleet simulator', desc: 'Scripted fixture (demo/fleet.mjs) exercising every state with made-up data and zero keys.', r: 8, i: 6, c: 10, e: 10, a: 10 },
+      { id: 'folder-id', rank: 9, phase: 'now', done: true, title: 'Project identity by folder', desc: 'Deterministic color + shape hash per working folder, with config.projectColors overrides.', r: 8, i: 6, c: 10, e: 10, a: 8 },
+
+      { id: 'pairing-scopes', rank: 4, phase: 'next', done: false, title: 'Pairing scopes (view / act / admin) + audit log', desc: 'Replace single shared token & global Away switch; pair and name screens once, revoke anytime. TV = view, phone = act, browser = admin.', r: 9, i: 10, c: 8, e: 6, a: 10 },
+      { id: 'surfaces', rank: 5, phase: 'next', done: false, title: 'Surface tuning (desk panel / TV board / browser admin)', desc: 'Dedicated landscape phone desk panel (ES2017), view-only big-type TV board, and full desktop browser admin.', r: 9, i: 8, c: 9, e: 7, a: 10 },
+      { id: 'answer-prompts', rank: 6, phase: 'next', done: false, title: 'Answer questions & permissions', desc: 'Exact options + free text on phone, prompt-id conflict check to refuse stale answers.', dep: 'Pairing scopes', r: 8, i: 10, c: 8, e: 6, a: 10 },
+
+      { id: 'harness-contract', rank: 10, phase: 'soon', done: false, title: 'Harness adapter contract', desc: 'Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests.', r: 7, i: 8, c: 8, e: 6, a: 10 },
+      { id: 'subagents-detail', rank: 11, phase: 'soon', done: false, title: 'Subagents detail list', desc: 'Expandable list of each subagent task/type and surfacing subagent questions (count badge & parent-stays-working done in Phase 1).', r: 7, i: 8, c: 8, e: 7, a: 8 },
+      { id: 'interrupt-stop', rank: 12, phase: 'soon', done: false, title: 'Interrupt (Esc) & Stop session', desc: 'Separate actions with stop confirmation, gated behind act scope and audit logged.', dep: 'Pairing scopes', r: 7, i: 8, c: 8, e: 7, a: 8 },
+      { id: 'jump-terminal', rank: 13, phase: 'soon', done: false, title: 'Jump to terminal / editor', desc: 'Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.', r: 7, i: 6, c: 8, e: 8, a: 8 },
+      { id: 'hide-tile', rank: 14, phase: 'soon', done: false, title: 'Hide agent tile', desc: 'Hide a tile until its state changes while the session keeps running.', r: 6, i: 4, c: 10, e: 10, a: 8 },
+
+      { id: 'crash-restore', rank: 15, phase: 'later', done: false, title: 'Crash / reboot restore', desc: 'List lost agents after reboot and ask to resume Claude conversations in their original folder and slot.', r: 5, i: 8, c: 7, e: 6, a: 8 },
+      { id: 'notifications', rank: 16, phase: 'later', done: false, title: 'Opt-in notifications', desc: 'Needs-you only by default (off until enabled); click opens agent card.', r: 6, i: 6, c: 8, e: 8, a: 6 },
+      { id: 'tls-identity', rank: 17, phase: 'later', done: false, title: 'TLS device identity', desc: 'Per-device cert/key where old browsers support it, loopback admin only, reject foreign Host/Origin.', r: 5, i: 8, c: 6, e: 4, a: 8 },
+      { id: 'prompt-queue', rank: 18, phase: 'later', done: false, title: 'Prompt & prompt queue', desc: 'Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions.', dep: 'Pairing scopes + audit', r: 5, i: 8, c: 6, e: 3, a: 6 },
+
+      { id: 'local-mcp', rank: 19, phase: 'icebox', done: false, title: 'Local MCP endpoint for orchestrators', desc: 'Scoped hashed token, list/answer/prompt/interrupt with full audit.', r: 3, i: 8, c: 6, e: 4, a: 6 },
+      { id: 'multi-machine', rank: 20, phase: 'icebox', done: false, title: 'Multi-machine federation', desc: 'Watch agents across other hosts over Tailscale.', r: 3, i: 8, c: 5, e: 2, a: 6 },
+      { id: 'menubar', rank: 21, phase: 'icebox', done: false, title: 'Native Mac menu bar deck', desc: 'Compact macOS menu bar mirror of tiles (drifts from zero-dep web wedge).', r: 5, i: 6, c: 8, e: 3, a: 4 },
+      { id: 'multi-account', rank: 22, phase: 'icebox', done: false, title: 'Multiple Claude accounts + handoff', desc: 'Color-coded accounts and conversation handoff when usage runs out.', r: 3, i: 6, c: 6, e: 4, a: 6 },
+      { id: 'skins-map', rank: 23, phase: 'icebox', done: false, title: 'Token-level skins & web-only agent map', desc: 'Cosmetic skins from existing token counts; desktop-only link graph.', r: 3, i: 4, c: 8, e: 5, a: 2 },
+    ];
+
+    function scoreOf(x) {
+      return Math.round(x.r * 2.0 + x.i * 2.5 + x.c * 1.5 + x.e * 1.5 + x.a * 2.5);
+    }
+
+    function loadDoneMap() {
+      const base = {};
+      ITEMS.forEach((x) => { base[x.id] = x.done; });
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        return { ...base, ...saved };
+      } catch {
+        return base;
+      }
+    }
+
+    let doneMap = loadDoneMap();
+    let activePhase = 'all';
+    let statusFilter = 'all';
+    let query = '';
+
+    function save() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doneMap)); } catch {}
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function render() {
+      const total = ITEMS.length;
+      const doneTotal = ITEMS.filter((x) => doneMap[x.id]).length;
+      const pct = Math.round((doneTotal / total) * 100);
+      document.getElementById('overall-text').textContent = `${doneTotal} / ${total} done (${pct}%)`;
+      const bar = document.getElementById('overall-bar');
+      bar.max = total;
+      bar.value = doneTotal;
+
+      // Phase filter cards
+      const cardsEl = document.getElementById('phase-cards');
+      const cardData = [{ id: 'all', label: 'All phases', count: doneTotal, total }];
+      PHASES.forEach((p) => {
+        const list = ITEMS.filter((x) => x.phase === p.id);
+        cardData.push({ id: p.id, label: p.label.replace(/^Phase \d+ — /, ''), count: list.filter((x) => doneMap[x.id]).length, total: list.length });
+      });
+      cardsEl.innerHTML = cardData.map((c) => {
+        const w = c.total ? Math.round((c.count / c.total) * 100) : 0;
+        return `<button class="pcard${activePhase === c.id ? ' active' : ''}" data-phase="${c.id}">
+          <span class="pname">${esc(c.label)}</span>
+          <span class="pcount">${c.count} / ${c.total} done</span>
+          <span class="pbar"><i style="width:${w}%"></i></span>
+        </button>`;
+      }).join('');
+
+      // Board
+      const q = query.trim().toLowerCase();
+      const blocks = PHASES.filter((p) => activePhase === 'all' || activePhase === p.id).map((p) => {
+        const list = ITEMS.filter((x) => {
+          if (x.phase !== p.id) return false;
+          const isDone = !!doneMap[x.id];
+          if (statusFilter === 'done' && !isDone) return false;
+          if (statusFilter === 'todo' && isDone) return false;
+          if (q && !(x.title.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q))) return false;
+          return true;
+        });
+        if (!list.length) return '';
+        const pDone = ITEMS.filter((x) => x.phase === p.id && doneMap[x.id]).length;
+        const pTotal = ITEMS.filter((x) => x.phase === p.id).length;
+        const rows = list.map((x) => {
+          const isDone = !!doneMap[x.id];
+          const s = scoreOf(x);
+          const sCls = s >= 85 ? 'score-hi' : (s >= 70 ? 'score-mid' : 'score-lo');
+          return `<article class="item${isDone ? ' done' : ''}">
+            <div class="item-row">
+              <input class="item-check" type="checkbox" id="chk-${x.id}" data-id="${x.id}"${isDone ? ' checked' : ''}>
+              <div class="item-body">
+                <div class="item-top">
+                  <label class="ititle" for="chk-${x.id}">${esc(x.title)}</label>
+                  <span class="pill ${sCls}">${s}%</span>
+                  <span class="pill rank">#${x.rank}</span>
+                  ${x.dep ? `<span class="pill dep">Requires: ${esc(x.dep)}</span>` : ''}
+                </div>
+                <p class="idesc">${esc(x.desc)}</p>
+                <details class="score-details">
+                  <summary>Score breakdown</summary>
+                  <div class="metrics">
+                    <span>Reach (20%): ${x.r}/10</span>
+                    <span>Impact (25%): ${x.i}/10</span>
+                    <span>Confidence (15%): ${x.c}/10</span>
+                    <span>Ease (15%): ${x.e}/10</span>
+                    <span>Alignment (25%): ${x.a}/10</span>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </article>`;
+        }).join('');
+        return `<section class="phase-block">
+          <div class="phase-head">
+            <h2>${esc(p.label)}</h2>
+            <span class="pmeta">${esc(p.sub)} · ${pDone}/${pTotal}</span>
+          </div>
+          <div class="items">${rows}</div>
+        </section>`;
+      }).filter(Boolean);
+
+      document.getElementById('board').innerHTML = blocks.length
+        ? blocks.join('')
+        : '<div class="empty">No roadmap items match this filter.</div>';
+    }
+
+    document.getElementById('phase-cards').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-phase]');
+      if (!btn) return;
+      activePhase = btn.dataset.phase;
+      render();
+    });
+
+    document.querySelector('.seg').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-status]');
+      if (!btn) return;
+      statusFilter = btn.dataset.status;
+      document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b === btn));
+      render();
+    });
+
+    document.getElementById('search').addEventListener('input', (ev) => {
+      query = ev.target.value;
+      render();
+    });
+
+    document.getElementById('board').addEventListener('change', (ev) => {
+      const chk = ev.target.closest('.item-check');
+      if (!chk) return;
+      doneMap[chk.dataset.id] = chk.checked;
+      save();
+      render();
+    });
+
+    document.getElementById('reset-btn').addEventListener('click', () => {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      doneMap = loadDoneMap();
+      render();
+      showToast('Reset to repo defaults');
+    });
+
+    document.getElementById('copy-md').addEventListener('click', async () => {
+      const lines = ['# Spareglass Roadmap', ''];
+      PHASES.forEach((p) => {
+        const list = ITEMS.filter((x) => x.phase === p.id);
+        const done = list.filter((x) => doneMap[x.id]).length;
+        lines.push(`## ${p.label} (${done}/${list.length})`, '');
+        list.forEach((x) => {
+          const mark = doneMap[x.id] ? 'x' : ' ';
+          const dep = x.dep ? ` *(Requires: ${x.dep})*` : '';
+          lines.push(`- [${mark}] **${x.title}** (\`${scoreOf(x)}%\`) — ${x.desc}${dep}`);
+        });
+        lines.push('');
+      });
+      try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        showToast('Copied Markdown checklist to clipboard');
+      } catch {
+        showToast('Clipboard blocked — copy from console');
+        console.log(lines.join('\n'));
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
