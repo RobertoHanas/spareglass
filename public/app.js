@@ -10,7 +10,7 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['focus', 'agents', 'tokens', 'costs'] },
+    { id: 'now', name: 'Now', keys: ['focus', 'needs', 'agents', 'tokens', 'costs'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'business', name: 'Business', keys: ['business'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
@@ -472,9 +472,97 @@
     return h + '</div>';
   }
 
-  // ---------- page: agents ----------
-  var STATUS_LABEL = { attention: 'Needs you', working: 'Working', idle: 'Idle', done: 'Done', ended: 'Ended' };
+  // ---------- page: agents + needs-you ----------
+  var STATUS_LABEL = { attention: 'Needs you', error: 'Error', working: 'Working', idle: 'Idle', done: 'Done', ended: 'Ended' };
   var SRC_LABEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' };
+  var ACTIVITY_INFO = {
+    thinking: { icon: '◐', label: 'Thinking' },
+    reading: { icon: '📖', label: 'Reading' },
+    editing: { icon: '✎', label: 'Editing' },
+    running: { icon: '▶', label: 'Running' },
+    searching: { icon: '⌕', label: 'Searching' },
+    planning: { icon: '☰', label: 'Planning' },
+    delegating: { icon: '❖', label: 'Delegating' },
+    compacting: { icon: '▤', label: 'Compacting' },
+    error: { icon: '✕', label: 'Error' },
+  };
+  function renderProjectMark(s) {
+    var id = s && s.identity;
+    if (!id) return '<span class="sdot"></span>';
+    return '<span class="pmark" style="color:' + esc(id.color) + '">' + esc(id.shape) + '</span>';
+  }
+  function renderActivityBadge(s) {
+    if (s.status === 'attention') return '<span class="act-pill warn">! Asking</span>';
+    if (s.status === 'error' || s.activity === 'error') return '<span class="act-pill err">✕ Error</span>';
+    if (s.status === 'done' && s.unseen) return '<span class="act-pill unseen">★ Unseen</span>';
+    var info = s.activity && ACTIVITY_INFO[s.activity];
+    if (!info) return '';
+    return '<span class="act-pill">' + info.icon + ' ' + info.label + '</span>';
+  }
+  function renderAgentMeta(s) {
+    var parts = [];
+    if (s.contextPct != null) parts.push(s.contextPct + '% ctx');
+    if (s.tokens != null && s.tokens > 0) parts.push(fmt(s.tokens) + ' tok');
+    if (s.cost != null && s.cost > 0) parts.push('est. ' + money(s.cost, 'USD'));
+    if (s.turns) parts.push(s.turns + (s.turns === 1 ? ' turn' : ' turns'));
+    var h = '';
+    if (s.contextPct != null) {
+      var pct = Math.max(0, Math.min(100, Math.round(s.contextPct)));
+      h += '<div class="ctx-bar"><div class="ctx-fill' + (pct >= 85 ? ' warn' : '') + '" style="width:' + pct + '%"></div></div>';
+    }
+    if (parts.length) h += '<div class="ameta">' + esc(parts.join(' · ')) + '</div>';
+    return h;
+  }
+  function renderNeedsYou(a, settings) {
+    var list = (a && a.needsYou) || [];
+    var counts = (a && a.counts) || {};
+    var away = settings && settings.away;
+    var h = '<div class="card agents needs-page"><div class="label">Needs you' +
+      '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
+    if (!list.length) {
+      h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
+      return h + '</div>';
+    }
+    h += '<div class="ny-grid">';
+    list.forEach(function (s) {
+      var cls = 'ny-tile st-' + s.status + (s.status === 'done' && s.unseen ? ' unseen' : '') + (s.leaving ? ' leaving' : '');
+      var border = s.identity ? ' style="border-left-color:' + esc(s.identity.color) + '"' : '';
+      h += '<div class="' + cls + '"' + border + '>';
+      h += '<div class="agent-top">' + renderProjectMark(s) +
+        '<span class="aname">' + esc(s.project) + '</span>' +
+        '<span class="badge ' + esc(s.source) + '">' + esc(SRC_LABEL[s.source] || s.source) + '</span>' +
+        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '') +
+        '<span class="slot-tag">#' + ((s.slot != null ? s.slot : 0) + 1) + '</span></div>';
+      h += '<div class="ny-state">' + renderActivityBadge(s) +
+        '<span class="aago">' + ago(s.updatedAt) + '</span></div>';
+      if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
+      if (s.message) h += '<div class="amsg">' + esc(s.message) + '</div>';
+      h += renderAgentMeta(s);
+      var p = s.pending;
+      if (p) {
+        h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
+        if (p.remote && p.expiresAt > Date.now()) {
+          var k = esc(s.id) + '|' + esc(p.id);
+          h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
+            '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
+            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        } else if (!p.remote) {
+          h += '<div class="phint">Answer in terminal' + (away ? '' : ', or enable Away mode') + '.</div>';
+        }
+        h += '</div>';
+      }
+      if (!s.passive) {
+        h += '<div class="aacts">';
+        if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
+        h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
+          (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
+          '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
+      }
+      h += '</div>';
+    });
+    return h + '</div></div>';
+  }
   function mergeSessions(a, tokens) {
     var live = ((a && a.sessions) || []).slice();
     var seen = {};
@@ -487,6 +575,7 @@
       live.push({
         id: 'log:' + p.id, source: p.source, project: p.project || SRC_LABEL[p.source] || p.source, cwd: p.cwd,
         status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
+        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday, cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
         message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
           (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +
           (p.model ? ' · ' + shortModel(p.model) : ''),
@@ -497,8 +586,11 @@
   function agentsActive(d) {
     if (!d) return false;
     var c = d.agents && d.agents.counts;
-    if (c && (c.attention || c.working)) return true;
+    if (c && (c.attention || c.working || c.unseen || c.error)) return true;
     return ((d.tokens && d.tokens.sessions) || []).some(function (p) { return Date.now() - p.lastActive < 10 * 60000; });
+  }
+  function needsActive(d) {
+    return !!(d && d.agents && d.agents.needsYou && d.agents.needsYou.length);
   }
 
   function renderAgents(a, settings, tokens) {
@@ -506,7 +598,8 @@
     var counts = (a && a.counts) || {};
     var away = settings && settings.away;
     var h = '<div class="card agents"><div class="label">Agents' +
-      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting</span></div>';
+      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting' +
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
     h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
       '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
     if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
@@ -517,10 +610,15 @@
     var hooked = ((a && a.sessions) || []).length > 0;
     h += '<div class="agent-list">';
     sessions.slice(0, mode === 'tv' ? 5 : 8).forEach(function (s) {
-      h += '<div class="agent st-' + s.status + '"><div class="agent-top"><span class="sdot"></span>' +
+      var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
+      h += '<div class="agent st-' + s.status + ucls + '"><div class="agent-top">' + renderProjectMark(s) +
         '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
+        renderActivityBadge(s) +
+        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '') +
         '<span class="aago">' + esc(STATUS_LABEL[s.status] || s.status) + ' · ' + ago(s.updatedAt) + '</span></div>';
+      if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       h += '<div class="amsg">' + esc(s.message) + '</div>';
+      h += renderAgentMeta(s);
       var p = s.pending;
       if (p) {
         h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
@@ -535,7 +633,9 @@
         h += '</div>';
       }
       if (!s.passive) {
-        h += '<div class="aacts"><button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
+        h += '<div class="aacts">';
+        if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
+        h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
           (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
           '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
       }
@@ -753,6 +853,7 @@
     if (ig.release) add('release', null, renderRelease(ig));
     if (ig.github) add('github', null, ig.github.configured ? renderGithub(ig.github) : opsMissing('GitHub', ig.github, 'A fine-grained token with read access to pull requests and contents'));
     if (d.focus) add('focus', null, renderFocus(d.focus));
+    add('needs', null, renderNeedsYou(d.agents, d.settings));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
     add('macro', null, renderMacro(d.macro));
     add('mac', null, renderMac(d));
@@ -852,10 +953,12 @@
     }
     var n = state.pageIds.length;
     var agentsOn = agentsActive(state.data);
+    var needsOn = needsActive(state.data);
     for (var step = 1; step <= n; step++) {
       var j = (state.page + step) % n;
       var id = state.pageIds[j];
       if (SECTIONS[state.pageSections[j]].id === 'control') continue;
+      if (id === 'needs' && !needsOn) continue;
       if (id === 'agents' && !agentsOn) continue;
       setPage(j);
       return;
@@ -865,8 +968,9 @@
   function renderBadges() {
     var d = state.data, h = '';
     var c = d && d.agents && d.agents.counts;
-    if (c && c.attention) h += '<span class="pill warn" data-goto="agents">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
-    else if (c && c.working) h += '<span class="pill" data-goto="agents">' + c.working + ' working</span>';
+    if (c && c.attention) h += '<span class="pill warn" data-goto="needs">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
+    else if (c && c.unseen) h += '<span class="pill" data-goto="needs">★ ' + c.unseen + ' unseen</span>';
+    else if (c && c.working) h += '<span class="pill" data-goto="needs">' + c.working + ' working</span>';
     var f = d && d.focus && d.focus.focus;
     if (f && f.shield) h += '<span class="pill focus" data-goto="focus">◑ <span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span></span>';
     $('badges').innerHTML = h;
@@ -933,8 +1037,8 @@
     h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
     if (mode === 'tv') h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
     h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
-    var groups = [['tokens', 'Tokens'], ['costs', 'Costs'], ['analytics', 'Analytics'], ['dashboards', 'Dashboards'], ['business', 'Business'],
-      ['search', 'Search Console'], ['apps', 'Apps'], ['release', 'Release'], ['github', 'GitHub'], ['focus', 'Focus'], ['agents', 'Agents'], ['macro', 'Macro pad'], ['mac', 'Mac']];
+    var groups = [['needs', 'Needs you'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs'], ['analytics', 'Analytics'], ['dashboards', 'Dashboards'], ['business', 'Business'],
+      ['search', 'Search Console'], ['apps', 'Apps'], ['release', 'Release'], ['github', 'GitHub'], ['focus', 'Focus'], ['macro', 'Macro pad'], ['mac', 'Mac']];
     groups.forEach(function (g) {
       var on = pageAllowed(g[0], g[0]);
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
@@ -1238,7 +1342,7 @@
   }
 
   // ---------- interaction ----------
-  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-agent-open', 'data-agent-dismiss',
+  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen',
     'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
@@ -1293,6 +1397,7 @@
       case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
       case 'data-agent-open': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/open', 'POST', { target: parts[1] }));
       case 'data-agent-dismiss': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/dismiss', 'POST'), true);
+      case 'data-agent-seen': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/seen', 'POST'));
       case 'data-focus-start': state.peekUntil = 0; return feedback(t.el, api('/api/focus/start', 'POST', { minutes: Number(v) }), true);
       case 'data-focus-stop': return feedback(t.el, api('/api/focus/stop', 'POST'), true);
       case 'data-ph-project': return togglePhProject(v);

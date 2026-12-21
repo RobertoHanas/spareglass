@@ -142,7 +142,14 @@ export function createApp(config, deps = {}) {
   }
 
   // ---- Agents ----
-  const agents = deps.agents || new AgentHub({ settings, events, isFocusing: () => !!(ikuna && ikuna.isFocusing()) });
+  const agentStore = deps.agentStore !== undefined ? deps.agentStore : new JsonStore(path.join(dataDir, 'agents.json'), { sessions: {} });
+  const agents = deps.agents || new AgentHub({
+    settings,
+    events,
+    store: agentStore,
+    projectOverrides: config.projectColors || {},
+    isFocusing: () => !!(ikuna && ikuna.isFocusing()),
+  });
 
   // ---- Actions + macro pad ----
   const macroPages = normalizeMacro(config.macro);
@@ -238,7 +245,7 @@ export function createApp(config, deps = {}) {
       platform: plat.report(),
       actions: actions.list(),
       macro,
-      agents: { sessions: agents.list(), counts: agents.counts() },
+      agents: agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() },
       focus: ikuna ? focusState : null,
       tickers: tickers.results,
       integrations: integrations.state,
@@ -341,10 +348,12 @@ export function createApp(config, deps = {}) {
       return agents.decide(decodeURIComponent(m[1]), b.requestId, b.behavior);
     }],
     ['POST', /^\/api\/agents\/([^/]+)\/dismiss$/, async (req, res, m) => ({ ok: agents.dismiss(decodeURIComponent(m[1])) })],
+    ['POST', /^\/api\/agents\/([^/]+)\/seen$/, async (req, res, m) => ({ ok: agents.markSeen(decodeURIComponent(m[1])) })],
     ['POST', /^\/api\/agents\/([^/]+)\/open$/, async (req, res, m) => {
       const s = agents.get(decodeURIComponent(m[1]));
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
       await openFor(s, (await readJson(req)).target);
+      if (agents.markSeen) agents.markSeen(s.id);
       return { ok: true };
     }],
     ['POST', /^\/api\/focus\/start$/, async (req) => {

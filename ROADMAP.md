@@ -1,83 +1,109 @@
 # Spareglass Roadmap
 
-Where Spareglass is headed next. Everything here follows the core rules in [`docs/ontology.md`](docs/ontology.md): local-only, no account/cloud/telemetry, zero-dependency Node server, and ES2017 web pages that keep working on old phones and TVs.
+> **Core principles** ([`docs/ontology.md`](docs/ontology.md)): local-only · no account/cloud/telemetry · zero-dependency Node · ES2017 web UI for old phones & TVs.
 
-## How items are ranked (0–100%)
+## Progress at a glance
 
-Every initiative is scored `1–10` on five weighted criteria (RICE + Strategic Alignment), giving a `0–100%` priority score:
+| Phase | Focus | Status | Progress |
+|---|---|---|---|
+| **Phase 1 — Now** | Read-only glanceability & stable Needs-you board | **Done** (`feat/phase-1-needs-you`) | `6 / 6` |
+| **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | Up next | `0 / 3` |
+| **Phase 3 — Soon** | Harness adapters, subagents & session control | Planned | `0 / 5` |
+| **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | Planned | `0 / 4` |
+| **Icebox** | Low-priority / reconsider | Parked | `5 items` |
 
-- **Reach (20%)** — share of Spareglass users who feel it daily
-- **Impact (25%)** — how much better it makes the glanceable screen experience
-- **Confidence (15%)** — how sure we are of scope, feasibility, and value
-- **Ease (15%)** — inverse effort (`10` = small/quick win, `6–7` = medium, `2–4` = large)
-- **Strategic Alignment (25%)** — fit with Spareglass's core wedge (spare phones & TVs you already own, local-only, safe by default)
+---
 
-```text
-Score = (Reach × 2.0) + (Impact × 2.5) + (Confidence × 1.5) + (Ease × 1.5) + (Alignment × 2.5)
-```
+## Phase 1 — Now · Read-only glanceability `6/6`
 
-## Ranked backlog
+Zero new security surface; immediately upgrades every spare phone and TV.
 
-| Rank | Phase | Initiative | R | I | C | Ease | Align | Score |
-|---:|---|---|---:|---:|---:|---:|---:|---:|
-| 1 | **Now** | **Needs-you page + stable grid slots** — fixed server-assigned spots across phone, TV, and browser; shows only working, asking, and finished-unseen agents | 10 | 10 | 9 | 7 | 10 | **94%** |
-| 2 | **Now** | **Finished-unseen state** — striped tile until focused or tasked; persists in `data/` across restarts | 9 | 8 | 10 | 10 | 10 | **93%** |
-| 3 | **Now** | **Context %, cost, turns & last prompt on card** — filling bar/ring (orange at 85%), session tokens, estimated cost labelled | 9 | 8 | 9 | 9 | 10 | **90%** |
-| 4 | **Next** | **Pairing scopes (`view`/`act`/`admin`) + audit log** — per-screen named pairing replacing the single shared token & global Away switch; TV is `view`, desk phone is `act`, desktop browser is `admin` | 9 | 10 | 8 | 6 | 10 | **89%** |
-| 5 | **Next** | **Surface tuning** — dedicated landscape desk panel (ES2017), view-only big-type TV board, full browser admin view | 9 | 8 | 9 | 7 | 10 | **87%** |
-| 6 | **Next** | **Answer questions & permissions** — exact options + free text on phone, prompt-id conflict check to refuse stale answers, gated behind `act` scope | 8 | 10 | 8 | 6 | 10 | **87%** |
-| 7 | **Now** | **Activity states** — clear text/icon activity (thinking, reading, editing, running, searching, planning, delegating, compacting, error) | 9 | 6 | 9 | 10 | 10 | **87%** |
-| 8 | **Now** | **Demo fleet simulator** — scripted fleet fixture driving every state (working, asking, unseen, error, subagents) with made-up data and no keys | 8 | 6 | 10 | 10 | 10 | **86%** |
-| 9 | **Now** | **Project identity by folder** — stable color/shape hash per working directory (with per-folder override) so same-project agents match across the room | 8 | 6 | 10 | 10 | 8 | **81%** |
-| 10 | **Soon** | **Harness adapter contract** — pluggable interface per tool (list agents, state, transcript, screen text, send keys, focus terminal) with fake harness tests | 7 | 8 | 8 | 6 | 10 | **80%** |
-| 11 | **Soon** | **Subagents visibility** — count badge, subagent task list, background subagents keep parent working, subagent questions surface | 7 | 8 | 8 | 7 | 8 | **77%** |
-| 12 | **Soon** | **Interrupt (`Esc`) & Stop session** — separate actions with stop confirmation, `act` scope, audit logged | 7 | 8 | 8 | 7 | 8 | **77%** |
-| 13 | **Soon** | **Jump to terminal / editor** — focus the right terminal tab (iTerm/Terminal first) and clear unseen | 7 | 6 | 8 | 8 | 8 | **73%** |
-| 14 | **Soon** | **Hide agent tile** — hide a tile until its state changes while the session keeps running | 6 | 4 | 10 | 10 | 8 | **72%** |
-| 15 | **Later** | **Crash / reboot restore** — persist board/slots, list lost agents after reboot, ask to resume Claude conversations in folder and slot | 5 | 8 | 7 | 6 | 8 | **70%** |
-| 16 | **Later** | **Opt-in notifications** — needs-you only by default (off until enabled), click opens agent card | 6 | 6 | 8 | 8 | 6 | **66%** |
-| 17 | **Later** | **TLS device identity** — per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin` | 5 | 8 | 6 | 4 | 8 | **65%** |
-| 18 | **Later** | **Prompt & prompt queue** — send a prompt to an idle agent, queue one per turn while working, never auto-answer questions to drain the queue | 5 | 8 | 6 | 3 | 6 | **59%** |
-| 19 | **Icebox** | **Local MCP endpoint for orchestrators** — scoped hashed token, list/answer/prompt/interrupt with same scopes & audit as screens | 3 | 8 | 6 | 4 | 6 | **56%** |
-| 20 | **Icebox** | **Multi-machine federation** — watch agents across other hosts over Tailscale | 3 | 8 | 5 | 2 | 6 | **52%** |
-| 21 | **Icebox** | **Native Mac menu bar deck** — compact macOS menu bar mirror of tiles | 5 | 6 | 8 | 3 | 4 | **52%** |
-| 22 | **Icebox** | **Multiple Claude accounts + handoff** — color-coded accounts and conversation handoff when usage runs out | 3 | 6 | 6 | 4 | 6 | **51%** |
-| 23 | **Icebox** | **Optional token-level skins & web-only agent map** — cosmetic skins from existing token counts; desktop-only link graph | 3 | 4 | 8 | 5 | 2 | **41%** |
+- [x] **Needs-you page + stable grid slots** (`priority 94/100`) — Fixed server-assigned spots across phone, TV, and browser; shows only working, asking, error, and finished-unseen agents (5s grace on clear).
+- [x] **Finished-unseen state** (`priority 93/100`) — Striped tile until focused, marked seen, or tasked; persists in `data/agents.json` across restarts.
+- [x] **Context %, cost, turns & last prompt** (`priority 90/100`) — Progress bar (orange at `>= 85%`), session tokens, estimated USD cost, turn count, and truncated last prompt.
+- [x] **Activity states** (`priority 87/100`) — Clear icon + text status (`thinking`, `reading`, `editing`, `running`, `searching`, `planning`, `delegating`, `compacting`, `error`).
+- [x] **Demo fleet simulator** (`priority 86/100`) — Scripted fixture (`demo/fleet.mjs`) exercising every state with made-up data and zero keys.
+- [x] **Project identity by folder** (`priority 81/100`) — Deterministic color + shape hash per working folder, with `config.projectColors` overrides.
 
-## Execution phases
+---
 
-### Phase 1 — Now (read-only glanceability, zero new security risk)
-Ships items **#1, #2, #3, #7, #8, #9**:
-- Needs-you page (first page left of Agents) with server-assigned stable slots across phone, TV, and browser.
-- Full read-only state model: activity states, finished-unseen persisted in `data/`, context % bar (orange at 85%), tokens, estimated cost, turns, and project identity by folder.
-- Scripted demo fleet so `npm run demo` exercises every state with zero keys.
+## Phase 2 — Next · Security & safe remote answers `0/3`
 
-**Phase 1 acceptance criteria:**
-- The same agent keeps the same slot on phone, TV, and browser while other sessions come and go.
-- Finished-unseen stays striped until focused or given a new task, surviving server restarts.
-- Needs-you page contains only working, asking, and finished-unseen sessions (resolved ones leave after 5s).
-- Context percent, activity, and subagent count are legible from across the room on TV.
-- Demo fleet demonstrates every state with made-up data, `npm test` is green, and `public/` remains ES2017.
+- [ ] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`priority 89/100`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
+- [ ] **Surface tuning** (`priority 87/100`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
+- [ ] **Answer questions & permissions** (`priority 87/100`) — Exact options + free text on phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
 
-### Phase 2 — Next (per-screen security & safe control)
-Ships items **#4, #5, #6**:
-- Per-screen pairing with scopes (`view`, `act`, `admin`), screen naming/revocation, and an audit log. TV defaults to `view`.
-- Answer permission requests and questions from `act`-scoped screens with prompt-id staleness checks.
-- Tuned layouts for landscape desk phones, view-only TV boards, and desktop browser admin.
+---
 
-### Phase 3 — Soon (deeper control & extensibility)
-Ships items **#10–#14**:
-- Harness adapter contract (preferring documented CLIs, sockets, or state files over window scraping) for Claude Code and Codex first, then Antigravity, Cursor, Grok.
-- Subagent visibility, `Esc` interrupt / stop session (`act` scope), jump to terminal, and hide tile.
+## Phase 3 — Soon · Control & extensibility `0/5`
 
-### Phase 4 — Later
-Ships items **#15–#18**:
-- Crash/reboot restore (ask before resuming), opt-in notifications, TLS device identity, and `admin`-scoped prompt queueing (only after scopes and audit are proven).
+- [ ] **Harness adapter contract** (`priority 80/100`) — Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests. Claude Code & Codex first.
+- [ ] **Subagents detail list** (`priority 77/100`) — Expandable list of each subagent's task/type and surfacing subagent questions *(count badge & parent-stays-working already in Phase 1)*.
+- [ ] **Interrupt (`Esc`) & Stop session** (`priority 77/100`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
+- [ ] **Jump to terminal / editor** (`priority 73/100`) — Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.
+- [ ] **Hide agent tile** (`priority 72/100`) — Hide a tile until its state changes while the session keeps running.
+
+---
+
+## Phase 4 — Later `0/4`
+
+- [ ] **Crash / reboot restore** (`priority 70/100`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
+- [ ] **Opt-in notifications** (`priority 66/100`) — Needs-you only by default (off until enabled); click opens the agent card.
+- [ ] **TLS device identity** (`priority 65/100`) — Per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin`.
+- [ ] **Prompt & prompt queue** (`priority 59/100`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
+
+---
+
+## Icebox (parked)
+
+- [ ] **Local MCP endpoint for orchestrators** (`priority 56/100`) — Scoped hashed token, list/answer/prompt/interrupt with full audit.
+- [ ] **Multi-machine federation** (`priority 52/100`) — Watch agents across other hosts over Tailscale.
+- [ ] **Native Mac menu bar deck** (`priority 52/100`) — Compact macOS menu bar mirror of tiles *(drifts from zero-dep web wedge)*.
+- [ ] **Multiple Claude accounts + handoff** (`priority 51/100`) — Color-coded accounts and conversation handoff when usage runs out.
+- [ ] **Token-level skins & web-only agent map** (`priority 41/100`) — Cosmetic skins from existing token counts; desktop-only link graph.
+
+---
 
 ## Non-goals
 
-- **Custom hardware / ESP32 / firmware / Bluetooth pairing.** Spareglass's wedge is screens people already own.
-- **Rewriting the stack in Go, Flutter, or a bundler.** Spareglass stays zero-dependency Node + plain ES2017 HTML/CSS/JS for old Android and Samsung TV browsers.
-- **Cloud accounts, hosted sync, or telemetry.** Local-only stays the promise.
-- **Remote prompting or MCP control before pairing scopes and audit exist.** A spare TV must never be an unauthenticated terminal remote.
-- **Owning or spawning every agent session.** Spareglass watches sessions you already run (with opt-in restore/resume only).
+- **Custom hardware / ESP32 / firmware / Bluetooth pairing** — Spareglass is for screens you already own.
+- **Stack rewrites (Go, Flutter, bundlers)** — Stays zero-dependency Node + ES2017 web pages.
+- **Cloud accounts, hosted sync, or telemetry** — Local-only stays the promise.
+- **Remote prompting or MCP before pairing scopes** — A wall TV must never be an unauthenticated terminal remote.
+- **Owning or spawning every agent session** — Watches sessions you already run (opt-in resume only).
+
+---
+
+<details>
+<summary><strong>Scoring breakdown (0–100% RICE + Strategic Alignment)</strong></summary>
+
+Each item is scored `1–10` on five weighted criteria:
+**Reach (20%)** + **Impact (25%)** + **Confidence (15%)** + **Ease (15%)** + **Strategic Alignment (25%)** = **0–100%**.
+
+| Rank | Initiative | R | I | C | Ease | Align | Score |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | Needs-you page + stable grid slots | 10 | 10 | 9 | 7 | 10 | **94%** |
+| 2 | Finished-unseen state | 9 | 8 | 10 | 10 | 10 | **93%** |
+| 3 | Context %, cost, turns & last prompt | 9 | 8 | 9 | 9 | 10 | **90%** |
+| 4 | Pairing scopes (`view`/`act`/`admin`) + audit | 9 | 10 | 8 | 6 | 10 | **89%** |
+| 5 | Surface tuning (desk / TV / browser) | 9 | 8 | 9 | 7 | 10 | **87%** |
+| 6 | Answer questions & permissions | 8 | 10 | 8 | 6 | 10 | **87%** |
+| 7 | Activity states | 9 | 6 | 9 | 10 | 10 | **87%** |
+| 8 | Demo fleet simulator | 8 | 6 | 10 | 10 | 10 | **86%** |
+| 9 | Project identity by folder | 8 | 6 | 10 | 10 | 8 | **81%** |
+| 10 | Harness adapter contract | 7 | 8 | 8 | 6 | 10 | **80%** |
+| 11 | Subagents detail list | 7 | 8 | 8 | 7 | 8 | **77%** |
+| 12 | Interrupt (`Esc`) & Stop session | 7 | 8 | 8 | 7 | 8 | **77%** |
+| 13 | Jump to terminal / editor | 7 | 6 | 8 | 8 | 8 | **73%** |
+| 14 | Hide agent tile | 6 | 4 | 10 | 10 | 8 | **72%** |
+| 15 | Crash / reboot restore | 5 | 8 | 7 | 6 | 8 | **70%** |
+| 16 | Opt-in notifications | 6 | 6 | 8 | 8 | 6 | **66%** |
+| 17 | TLS device identity | 5 | 8 | 6 | 4 | 8 | **65%** |
+| 18 | Prompt & prompt queue | 5 | 8 | 6 | 3 | 6 | **59%** |
+| 19 | Local MCP endpoint for orchestrators | 3 | 8 | 6 | 4 | 6 | **56%** |
+| 20 | Multi-machine federation | 3 | 8 | 5 | 2 | 6 | **52%** |
+| 21 | Native Mac menu bar deck | 5 | 6 | 8 | 3 | 4 | **52%** |
+| 22 | Multiple Claude accounts + handoff | 3 | 6 | 6 | 4 | 6 | **51%** |
+| 23 | Token-level skins & web-only agent map | 3 | 4 | 8 | 5 | 2 | **41%** |
+
+</details>

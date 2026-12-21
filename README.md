@@ -179,7 +179,7 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 ## Documentation
 
 - [Guide](docs/guide.md) — Agent Watcher and Away mode, PostHog projects and dashboards, the macro pad, ticker types, ops integrations, each screen type, the API, and code layout.
-- [Roadmap](ROADMAP.md) — RICE + strategic alignment ranked backlog, phased plan, and non-goals.
+- [Roadmap](ROADMAP.md) ([interactive HTML tracker](docs/roadmap.html)) — RICE + strategic alignment ranked backlog, phased plan, and non-goals.
 - [Ontology](docs/ontology.md) — entities, relations, and local-only rules (reading map for humans and AI agents).
 
 ## Contributing

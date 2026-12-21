@@ -14,6 +14,7 @@ import { UsageCollector, dayKey } from '../src/usage.js';
 import { DEFAULT_PRICING, DEFAULT_ACTIONS, DEFAULT_MACRO, FOCUS_MACRO_PAGE } from '../src/config.js';
 import { computeFocus } from '../src/ikuna.js';
 import { DEFAULT_SETTINGS } from '../src/store.js';
+import { seedDemoFleet } from './fleet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -181,6 +182,7 @@ const ikuna = {
 let settings = { ...DEFAULT_SETTINGS, away: true, approveWaitSec: 90 };
 const app = createApp({ root: ROOT, token: TOKEN, refreshSeconds: 300, actions: DEFAULT_ACTIONS, macro: { pages: [FOCUS_MACRO_PAGE, ...DEFAULT_MACRO.pages] } }, {
   tokens: () => usage.collect(),
+  agentStore: null,
   ikuna, tickers, integrations, posthog, posthogService,
   settingsStore: { get: () => settings, set: (s) => (settings = s) },
   system: async () => ({ host: 'demo-mac', battery: { percent: 84, charging: true }, load: 3.2, cpus: 10, memUsedPct: 71, uptimeSec: 412000 }),
@@ -192,11 +194,7 @@ const app = createApp({ root: ROOT, token: TOKEN, refreshSeconds: 300, actions: 
 });
 await app.listen(PORT, HOST);
 
-const A = app.agents;
-A.handleClaude({ session_id: 's1', cwd: '/Users/demo/code/marketing-site', hook_event_name: 'UserPromptSubmit', prompt: 'x' });
-A.handleClaude({ session_id: 's1', cwd: '/Users/demo/code/marketing-site', hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/pages/blog/[slug].astro' } });
-A.handleCodex({ type: 'agent-turn-complete', 'thread-id': 'c1', cwd: '/Users/demo/code/desktop-app', 'last-assistant-message': 'Refactored the window restore tests; all 212 pass.' });
-if (!focusMode) A.permission({ session_id: 's2', cwd: '/Users/demo/code/api-server', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm run db:migrate' } }).catch(() => {});
+seedDemoFleet(app.agents, { focusMode });
 await app.refreshFocus();
 
 const cleanup = () => { try { fs.rmSync(home, { recursive: true, force: true }); } catch {} process.exit(0); };
