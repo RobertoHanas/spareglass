@@ -252,7 +252,7 @@
     });
     h += '</div>';
     if (projects[0] && projects[0].series && projects[0].series.length) {
-      h += sparkline(projects[0].series.map(function (x) { return x.visitors; }), '#7cc4ff', true);
+      h += spark(projects[0].series.map(function (x) { return x.visitors; }), '#7cc4ff');
     }
     return h + '</div>';
   }
