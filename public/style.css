@@ -484,3 +484,40 @@ body.tv .gear { top: 14px; right: 18px; left: auto; bottom: auto; }
 /* Buttons this platform cannot run: still visible, clearly unavailable. */
 .key.off, .btn.off { opacity: .38; }
 .key .knote { display: block; font-size: 10px; color: var(--warn); margin-top: 3px; letter-spacing: .02em; }
+
+/* Phase 1: Needs-you stable grid, activity pills, context bar, striped unseen, folder identity */
+.pmark { font-size: 13px; margin-right: 7px; flex: 0 0 auto; line-height: 1; }
+.st-error .sdot { background: var(--bad); }
+.act-pill { font-size: 11px; border-radius: 6px; padding: 2px 7px; margin-left: 6px; color: var(--accent); background: rgba(124,196,255,.12); flex: 0 0 auto; white-space: nowrap; }
+.act-pill.warn { color: #111; background: var(--warn); font-weight: 500; }
+.act-pill.err { color: var(--bad); background: rgba(255,107,107,.16); }
+.act-pill.unseen { color: var(--good); background: rgba(95,211,154,.16); }
+.sub-pill { font-size: 10px; border-radius: 6px; padding: 2px 6px; margin-left: 6px; color: #b79cff; background: rgba(183,156,255,.14); flex: 0 0 auto; white-space: nowrap; }
+.slot-tag { margin-left: auto; color: var(--faint); font-size: 11px; padding-left: 6px; flex: 0 0 auto; }
+.aprompt { color: var(--text); font-size: 12px; opacity: .82; margin: 4px 0 0 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ameta { color: var(--faint); font-size: 11px; margin: 4px 0 0 17px; font-variant-numeric: tabular-nums; }
+.ctx-bar { height: 4px; border-radius: 2px; background: #191d22; overflow: hidden; margin: 6px 0 0 17px; }
+.ctx-fill { height: 100%; background: var(--accent); border-radius: 2px; }
+.ctx-fill.warn { background: #ff9f43; }
+.seen-btn { color: var(--good); }
+
+.ny-grid { display: flex; flex-wrap: wrap; margin: 8px -5px 0; flex: 1 1 auto; align-content: flex-start; overflow: hidden; }
+.ny-tile { flex: 1 1 44%; min-width: 220px; margin: 5px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: 14px; padding: 10px 12px; background: #07090b; display: flex; flex-direction: column; min-height: 0; }
+.ny-tile.st-attention { border-color: #5c491e; background: rgba(255,200,97,.05); }
+.ny-tile.st-error { border-color: #5a2626; background: rgba(255,107,107,.06); }
+.ny-tile.unseen, .agent.unseen {
+  background-image: repeating-linear-gradient(-45deg, rgba(95,211,154,.08), rgba(95,211,154,.08) 10px, transparent 10px, transparent 20px);
+}
+.ny-tile.leaving { opacity: .45; transition: opacity .4s; }
+.ny-state { display: flex; align-items: center; margin-top: 6px; }
+.ny-state .act-pill { margin-left: 0; }
+.ny-tile .aprompt, .ny-tile .amsg, .ny-tile .ameta, .ny-tile .ctx-bar, .ny-tile .aacts, .ny-tile .pending { margin-left: 0; }
+
+body.tv .ny-tile { flex: 1 1 30%; padding: 14px 16px; }
+body.tv .act-pill { font-size: 15px; padding: 3px 10px; }
+body.tv .sub-pill { font-size: 14px; padding: 3px 8px; }
+body.tv .aprompt { font-size: 16px; }
+body.tv .ameta { font-size: 15px; }
+body.tv .ctx-bar { height: 7px; }
+body.tv .pmark { font-size: 18px; }

@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AgentHub, summarizeTool } from '../src/agents.js';
-import { DEFAULT_SETTINGS } from '../src/store.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AgentHub, LEAVE_GRACE_MS, classifyActivity, projectIdentity, summarizeTool } from '../src/agents.js';
+import { DEFAULT_SETTINGS, JsonStore } from '../src/store.js';
+import { estimateContextPct, extractLastPrompt } from '../src/usage.js';
+import { seedDemoFleet } from '../demo/fleet.mjs';
 
 function hub(over = {}, focusing = false) {
   const sent = [];
@@ -105,4 +110,106 @@ test('summarizeTool picks the meaningful field and clips', () => {
   assert.equal(summarizeTool('Read', { file_path: '/x' }).detail, '/x');
   assert.equal(summarizeTool('X', { command: 'a'.repeat(400) }).detail.length, 158);
   assert.equal(summarizeTool(undefined, null).tool, 'tool');
+});
+
+test('stable grid slots stay fixed while other sessions come and go', () => {
+  const { h } = hub();
+  h.handleClaude({ session_id: 'a', cwd: '/repo/a', hook_event_name: 'UserPromptSubmit', prompt: 'first' });
+  h.handleClaude({ session_id: 'b', cwd: '/repo/b', hook_event_name: 'UserPromptSubmit', prompt: 'second' });
+  h.handleClaude({ session_id: 'c', cwd: '/repo/c', hook_event_name: 'UserPromptSubmit', prompt: 'third' });
+  assert.equal(h.get('claude:a').slot, 0);
+  assert.equal(h.get('claude:b').slot, 1);
+  assert.equal(h.get('claude:c').slot, 2);
+
+  h.dismiss('claude:b');
+  // Session c keeps slot 2 even though slot 1 freed up; a new session takes slot 1.
+  assert.equal(h.get('claude:c').slot, 2);
+  h.handleClaude({ session_id: 'd', cwd: '/repo/d', hook_event_name: 'UserPromptSubmit', prompt: 'fourth' });
+  assert.equal(h.get('claude:d').slot, 1);
+  assert.deepEqual(h.needsYou().map((s) => [s.id, s.slot]), [['claude:a', 0], ['claude:d', 1], ['claude:c', 2]]);
+});
+
+test('finished-unseen persists across restart and leaves Needs-you 5s after seen', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-agents-'));
+  try {
+    const file = path.join(dir, 'agents.json');
+    let t = 5_000_000;
+    const events = { send: () => {}, alert: () => {} };
+    const settings = () => ({ ...DEFAULT_SETTINGS });
+
+    const h1 = new AgentHub({ settings, events, store: new JsonStore(file, { sessions: {} }), now: () => t });
+    h1.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'UserPromptSubmit', prompt: 'ship it' });
+    h1.handleClaude({ session_id: 's2', cwd: '/repo/web', hook_event_name: 'UserPromptSubmit', prompt: 'fix css' });
+    h1.handleClaude({ session_id: 's2', cwd: '/repo/web', hook_event_name: 'Stop' });
+    assert.equal(h1.get('claude:s2').unseen, true);
+    assert.equal(h1.get('claude:s2').slot, 1);
+
+    // Simulate server restart reading the same JsonStore file.
+    const h2 = new AgentHub({ settings, events, store: new JsonStore(file, { sessions: {} }), now: () => t });
+    assert.equal(h2.get('claude:s2').unseen, true);
+    assert.equal(h2.get('claude:s2').slot, 1);
+    assert.equal(h2.needsYou().some((s) => s.id === 'claude:s2' && s.unseen), true);
+
+    // Mark seen: stays for 5s grace (leaving: true), then drops out of needsYou().
+    assert.equal(h2.markSeen('claude:s2'), true);
+    assert.equal(h2.get('claude:s2').unseen, false);
+    const duringGrace = h2.needsYou().find((s) => s.id === 'claude:s2');
+    assert.ok(duringGrace && duringGrace.leaving === true);
+
+    t += LEAVE_GRACE_MS + 100;
+    assert.equal(h2.needsYou().some((s) => s.id === 'claude:s2'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('activity states, subagents keeping parent working, and error state', () => {
+  assert.equal(classifyActivity('Read', 'PreToolUse'), 'reading');
+  assert.equal(classifyActivity('Edit', 'PostToolUse'), 'editing');
+  assert.equal(classifyActivity('Bash', 'PreToolUse'), 'running');
+  assert.equal(classifyActivity('Grep', 'PreToolUse'), 'searching');
+  assert.equal(classifyActivity('TodoWrite', 'PreToolUse'), 'planning');
+  assert.equal(classifyActivity('Agent', 'PreToolUse'), 'delegating');
+  assert.equal(classifyActivity(null, 'PreCompact'), 'compacting');
+  assert.equal(classifyActivity('Bash', 'PostToolUseFailure'), 'error');
+
+  const { h } = hub();
+  h.handleClaude({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'run subagents' });
+  h.handleClaude({ ...base, hook_event_name: 'SubagentStart', description: 'audit' });
+  h.handleClaude({ ...base, hook_event_name: 'Stop' });
+  // Active subagent keeps parent working instead of done.
+  assert.equal(h.get('claude:s1').status, 'working');
+  assert.equal(h.get('claude:s1').subagents, 1);
+  h.handleClaude({ ...base, hook_event_name: 'SubagentStop' });
+  h.handleClaude({ ...base, hook_event_name: 'Stop' });
+  assert.equal(h.get('claude:s1').status, 'done');
+  assert.equal(h.get('claude:s1').unseen, true);
+});
+
+test('projectIdentity is deterministic per folder and respects overrides', () => {
+  const a = projectIdentity('/Users/me/code/app', 'app');
+  const b = projectIdentity('/Users/me/code/app', 'app');
+  assert.deepEqual(a, b);
+  const custom = projectIdentity('/Users/me/code/app', 'app', { '/Users/me/code/app': { color: '#ff00aa', shape: '★' } });
+  assert.equal(custom.color, '#ff00aa');
+  assert.equal(custom.shape, '★');
+});
+
+test('usage helpers compute context percent and last prompt, and demo fleet covers all states', () => {
+  assert.equal(estimateContextPct({ model: 'claude-sonnet-4-5', input: 10000, cacheWrite: 20000, cacheRead: 140000 }), 85);
+  const log = [
+    JSON.stringify({ type: 'user', message: { content: 'First prompt' } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'Latest   prompt\nhere' }] } }),
+  ].join('\n');
+  assert.equal(extractLastPrompt(log), 'Latest prompt here');
+
+  const { h } = hub({ away: true, approveWaitSec: 0.05 });
+  seedDemoFleet(h);
+  const ny = h.needsYou();
+  assert.equal(ny.length, 5);
+  assert.ok(ny.some((s) => s.status === 'attention'));
+  assert.ok(ny.some((s) => s.status === 'working' && s.contextPct >= 85 && s.subagents >= 2));
+  assert.ok(ny.some((s) => s.status === 'done' && s.unseen === true));
+  assert.ok(ny.some((s) => s.status === 'error'));
+  h.dismiss('claude:s-api');
 });

@@ -131,6 +131,37 @@ export function priceFor(model, pricing) {
   return (pricing || []).find((r) => id.includes(String(r.match).toLowerCase())) || null;
 }
 
+export function contextWindowFor(model) {
+  const id = String(model || '').toLowerCase();
+  if (id.includes('gemini')) return 1_000_000;
+  if (id.includes('gpt-4o') || id.includes('o1') || id.includes('o3')) return 128_000;
+  return 200_000;
+}
+
+export function estimateContextPct(entry) {
+  if (!entry) return null;
+  const used = (entry.input || 0) + (entry.cacheWrite || 0) + (entry.cacheRead || 0);
+  if (used <= 0) return null;
+  return Math.min(100, Math.round((used / contextWindowFor(entry.model)) * 100));
+}
+
+export function extractLastPrompt(text) {
+  let prompt = null;
+  eachJsonLine(text, (obj) => {
+    if (obj.type !== 'user' || !obj.message) return;
+    const c = obj.message.content;
+    let s = '';
+    if (typeof c === 'string') s = c;
+    else if (Array.isArray(c)) {
+      const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string');
+      if (part) s = part.text;
+    }
+    s = s.replace(/\s+/g, ' ').trim();
+    if (s) prompt = s.length > 140 ? s.slice(0, 139) + '…' : s;
+  });
+  return prompt;
+}
+
 export function costOf(e, pricing) {
   const r = priceFor(e.model, pricing);
   if (!r) return 0;
@@ -269,7 +300,12 @@ export class UsageCollector {
         if (!c || c.mtimeMs !== f.mtimeMs || c.size !== f.size) {
           let text;
           try { text = await fs.readFile(f.path, 'utf8'); } catch { continue; }
-          c = { mtimeMs: f.mtimeMs, size: f.size, entries: job.parse(text) };
+          c = {
+            mtimeMs: f.mtimeMs,
+            size: f.size,
+            entries: job.parse(text),
+            lastPrompt: job.parse === parseClaudeFile ? extractLastPrompt(text) : null,
+          };
           this.cache.set(f.path, c);
         }
         for (const e of c.entries) if (e.ts >= since) entries.push(e);
@@ -277,6 +313,8 @@ export class UsageCollector {
           const last = c.entries[c.entries.length - 1];
           const cwd = [...c.entries].reverse().find((e) => e.cwd);
           const today = c.entries.filter((e) => dayKey(e.ts) === todayKey);
+          const totalTokens = c.entries.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0);
+          const totalCost = c.entries.reduce((a, e) => a + costOf(e, this.pricing), 0);
           sessions.push({
             id: `${last.source}:${sessionName(f.path)}`,
             source: last.source,
@@ -284,7 +322,12 @@ export class UsageCollector {
             cwd: cwd ? cwd.cwd : null,
             model: last.model,
             lastActive: Math.max(f.mtimeMs, last.ts),
+            tokens: totalTokens,
             tokensToday: today.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0),
+            cost: Math.round(totalCost * 100) / 100,
+            turns: c.entries.length,
+            contextPct: estimateContextPct(last),
+            lastPrompt: c.lastPrompt || null,
           });
         }
       }
