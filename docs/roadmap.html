@@ -238,10 +238,10 @@
       { id: 'jump-terminal', rank: 13, phase: 'soon', done: true, title: 'Jump to terminal / editor', desc: 'Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.', r: 7, i: 6, c: 8, e: 8, a: 8 },
       { id: 'hide-tile', rank: 14, phase: 'soon', done: true, title: 'Hide agent tile', desc: 'Hide a tile until its state changes while the session keeps running.', r: 6, i: 4, c: 10, e: 10, a: 8 },
 
-      { id: 'crash-restore', rank: 15, phase: 'later', done: false, title: 'Crash / reboot restore', desc: 'List lost agents after reboot and ask to resume Claude conversations in their original folder and slot.', r: 5, i: 8, c: 7, e: 6, a: 8 },
-      { id: 'notifications', rank: 16, phase: 'later', done: false, title: 'Opt-in notifications', desc: 'Needs-you only by default (off until enabled); click opens agent card.', r: 6, i: 6, c: 8, e: 8, a: 6 },
-      { id: 'tls-identity', rank: 17, phase: 'later', done: false, title: 'TLS device identity', desc: 'Per-device cert/key where old browsers support it, loopback admin only, reject foreign Host/Origin.', r: 5, i: 8, c: 6, e: 4, a: 8 },
-      { id: 'prompt-queue', rank: 18, phase: 'later', done: false, title: 'Prompt & prompt queue', desc: 'Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions.', dep: 'Pairing scopes + audit', r: 5, i: 8, c: 6, e: 3, a: 6 },
+      { id: 'crash-restore', rank: 15, phase: 'later', done: true, title: 'Crash / reboot restore', desc: 'List lost agents after reboot and ask to resume Claude conversations in their original folder and slot.', r: 5, i: 8, c: 7, e: 6, a: 8 },
+      { id: 'notifications', rank: 16, phase: 'later', done: true, title: 'Opt-in notifications', desc: 'Needs-you only by default (off until enabled); click opens agent card.', r: 6, i: 6, c: 8, e: 8, a: 6 },
+      { id: 'tls-identity', rank: 17, phase: 'later', done: true, title: 'TLS device identity', desc: 'Per-device cert/key where old browsers support it, loopback admin only, reject foreign Host/Origin.', r: 5, i: 8, c: 6, e: 4, a: 8 },
+      { id: 'prompt-queue', rank: 18, phase: 'later', done: true, title: 'Prompt & prompt queue', desc: 'Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions.', dep: 'Pairing scopes + audit', r: 5, i: 8, c: 6, e: 3, a: 6 },
 
       { id: 'local-mcp', rank: 19, phase: 'icebox', done: false, title: 'Local MCP endpoint for orchestrators', desc: 'Scoped hashed token, list/answer/prompt/interrupt with full audit.', r: 3, i: 8, c: 6, e: 4, a: 6 },
       { id: 'multi-machine', rank: 20, phase: 'icebox', done: false, title: 'Multi-machine federation', desc: 'Watch agents across other hosts over Tailscale.', r: 3, i: 8, c: 5, e: 2, a: 6 },

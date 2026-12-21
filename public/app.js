@@ -70,7 +70,7 @@
     };
   }
   function loadPrefs() {
-    var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true };
+    var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
     try { var p = JSON.parse(store.get('spareglass.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
     return d;
   }
@@ -542,6 +542,27 @@
     h += '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
     return h;
   }
+  function renderLostBanner(a) {
+    var lost = a && a.lost;
+    if (!lost || !lost.length || !canAct()) return '';
+    var h = '<div class="lost-box"><div class="lost-head">Interrupted by restart (' + lost.length + ')</div>';
+    lost.forEach(function (s) {
+      h += '<div class="lost-row"><span>' + esc(s.project) + ' <span class="badge ' + esc(s.source) + '">' + esc(SRC_LABEL[s.source] || s.source) + '</span></span>' +
+        '<span><button class="link seen-btn" data-agent-resume="' + esc(s.id) + '">Resume</button>' +
+        '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></span></div>';
+    });
+    return h + '</div>';
+  }
+  function renderPromptQueue(s) {
+    if (!isAdmin() || s.passive || s.pending || s.status === 'ended') return '';
+    if (s.queuedPrompt) {
+      return '<div class="qbar"><span class="qtag">Queued: ' + esc(s.queuedPrompt.text) + '</span>' +
+        '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>';
+    }
+    var btnLabel = s.status === 'working' ? 'Queue' : 'Send';
+    return '<div class="qreply"><input class="qinput" type="text" placeholder="' + (s.status === 'working' ? 'Queue next prompt…' : 'Send prompt…') + '" data-pinput="' + esc(s.id) + '" />' +
+      '<button class="btn small" data-prompt-send="' + esc(s.id) + '">' + btnLabel + '</button></div>';
+  }
   function renderPending(s, away) {
     var p = s.pending;
     if (!p) return '';
@@ -584,6 +605,7 @@
     var h = '<div class="card agents needs-page"><div class="label">Needs you' +
       '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
       (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + scopeNote + '</span></div>';
+    h += renderLostBanner(a);
     if (!list.length) {
       h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
       return h + '</div>';
@@ -605,6 +627,7 @@
       h += renderAgentMeta(s);
       h += renderSubagents(s);
       h += renderPending(s, away);
+      h += renderPromptQueue(s);
       h += renderAgentActions(s);
       h += '</div>';
     });
@@ -668,6 +691,7 @@
       h += renderAgentMeta(s);
       h += renderSubagents(s);
       h += renderPending(s, away);
+      h += renderPromptQueue(s);
       h += renderAgentActions(s);
       h += '</div>';
     });
@@ -1061,6 +1085,10 @@
     h += '<div class="sgroup">This screen</div>';
     h += toggleRow('Sound when an agent needs you', prefs.sound, 'data-pref="sound"');
     h += toggleRow('Sound when an agent finishes', prefs.soundDone, 'data-pref="soundDone"');
+    if (typeof Notification !== 'undefined') {
+      h += toggleRow('Desktop notifications (needs you)', prefs.notify, 'data-pref="notify"', 'Opt-in; click opens the agent card');
+      h += toggleRow('Desktop notifications (finished)', prefs.notifyDone, 'data-pref="notifyDone"');
+    }
     h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
     h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
     h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
@@ -1254,6 +1282,13 @@
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(function () { el.hidden = true; }, a.level === 'attention' ? 12000 : 6000);
   }
+  function sendNotification(a) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      var n = new Notification(a.title || 'Spareglass', { body: a.body || '' });
+      n.onclick = function () { window.focus(); goTo('needs'); n.close(); };
+    } catch (e) { /* ignore */ }
+  }
   function onAlert(a) {
     if (!a || Date.now() - a.at > 60000) return;
     toast(a);
@@ -1261,12 +1296,14 @@
     if (a.level === 'attention') {
       if (prefs.sound) tone([660, 880, 660, 880], 0.14, 0.25);
       if (prefs.flash) flash('attention');
-      if (prefs.jump && state.pageIds.indexOf('agents') >= 0 && mode !== 'tv') {
+      if (prefs.notify) sendNotification(a);
+      if (prefs.jump && state.pageIds.indexOf('needs') >= 0 && mode !== 'tv') {
         state.peekUntil = Date.now() + 120000;
-        goTo('agents'); state.pausedUntil = Date.now() + 120000;
+        goTo('needs'); state.pausedUntil = Date.now() + 120000;
         renderTakeover();
       }
     } else if (a.level === 'done') {
+      if (prefs.notifyDone) sendNotification(a);
       if (prefs.soundDone) tone([523, 784], 0.18, 0.18);
     } else if (a.kind === 'ticker') {
       if (prefs.soundTicker) tone([784, 988, 1319], 0.09, 0.15);
@@ -1422,7 +1459,7 @@
   // ---------- interaction ----------
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
-    'data-pair-create', 'data-revoke-screen',
+    'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
     'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
@@ -1468,7 +1505,13 @@
       case 'data-macro-page': state.macroPage = Number(v); return render();
       case 'data-open-sheet': return openSheet();
       case 'data-close-sheet': return closeSheet();
-      case 'data-pref': prefs[v] = !prefs[v]; savePrefs(); if (v === 'keepAwake') keepAwake(); return render();
+      case 'data-pref':
+        prefs[v] = !prefs[v]; savePrefs();
+        if (v === 'keepAwake') keepAwake();
+        if ((v === 'notify' || v === 'notifyDone') && prefs[v] && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission();
+        }
+        return render();
       case 'data-page-toggle': return togglePage(v);
       case 'data-setting': return setSetting(v, !(state.data.settings && state.data.settings[v]));
       case 'data-setting-value': return setSetting(parts[0], isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]));
@@ -1491,6 +1534,14 @@
       case 'data-agent-seen': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/seen', 'POST'));
       case 'data-agent-hide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/hide', 'POST'));
       case 'data-agent-interrupt': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/interrupt', 'POST'));
+      case 'data-agent-resume': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/resume', 'POST'));
+      case 'data-prompt-send': {
+        var pinp = document.querySelector('[data-pinput="' + v + '"]');
+        var ptxt = pinp ? String(pinp.value || '').trim() : '';
+        if (!ptxt) return undefined;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt', 'POST', { prompt: ptxt }));
+      }
+      case 'data-prompt-cancel': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt/cancel', 'POST'));
       case 'data-agent-stop': {
         if (!state.stopConfirm || state.stopConfirm.id !== v || state.stopConfirm.until <= Date.now()) {
           state.stopConfirm = { id: v, until: Date.now() + 4000 };

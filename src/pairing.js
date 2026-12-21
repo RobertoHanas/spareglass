@@ -14,6 +14,24 @@ export function scopeAllows(actual, required) {
   return a >= r;
 }
 
+export function isLoopback(addr) {
+  const s = String(addr || '');
+  return s === '127.0.0.1' || s === '::1' || s === '::ffff:127.0.0.1';
+}
+
+// Reject foreign browser Origin headers while allowing same-origin, Tizen/file
+// apps ("null"), and non-browser clients (no Origin header).
+export function isAllowedOrigin(origin, host) {
+  if (!origin || origin === 'null') return true;
+  try {
+    const u = new URL(origin);
+    if (!host) return false;
+    return u.host.toLowerCase() === String(host).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');
 }
@@ -45,7 +63,7 @@ export class PairingManager {
     if (this.store) this.store.set({ screens: this.screens, audit: this.audit });
   }
 
-  authenticate(token) {
+  authenticate(token, { deviceKey = '' } = {}) {
     if (!token) return null;
     if (this.masterToken && safeEqual(token, this.masterToken)) {
       return { id: 'master', name: 'Host token', scope: 'admin', master: true };
@@ -53,8 +71,9 @@ export class PairingManager {
     const h = hashToken(token);
     const s = this.screens.find((x) => !x.revokedAt && safeEqual(x.tokenHash, h));
     if (!s) return null;
+    if (s.deviceHash && (!deviceKey || !safeEqual(s.deviceHash, hashToken(deviceKey)))) return null;
     s.lastSeenAt = this.now();
-    return { id: s.id, name: s.name, scope: s.scope, master: false };
+    return { id: s.id, name: s.name, scope: s.scope, master: false, deviceBound: !!s.deviceHash };
   }
 
   createPairingCode({ name = 'Spare screen', scope = 'view', ttlSec = 300 } = {}) {
@@ -75,7 +94,7 @@ export class PairingManager {
     return { ...entry };
   }
 
-  claimPairingCode(code, { name } = {}) {
+  claimPairingCode(code, { name, deviceKey = '' } = {}) {
     const clean = String(code || '').replace(/\s+/g, '');
     const entry = this.codes.get(clean);
     if (!entry || entry.expiresAt <= this.now()) {
@@ -84,11 +103,13 @@ export class PairingManager {
     }
     this.codes.delete(clean);
     const token = 'spg_' + crypto.randomBytes(24).toString('hex');
+    const cleanDev = String(deviceKey || '').trim();
     const screen = {
       id: crypto.randomUUID(),
       name: String(name || entry.name || 'Spare screen').trim().slice(0, 60) || 'Spare screen',
       scope: entry.scope,
       tokenHash: hashToken(token),
+      deviceHash: cleanDev ? hashToken(cleanDev) : null,
       createdAt: this.now(),
       lastSeenAt: this.now(),
       revokedAt: null,

@@ -542,3 +542,10 @@ body.tv .pmark { font-size: 18px; }
 .sub-st { color: var(--faint); font-size: 11px; }
 .sub-item.running .sub-st { color: var(--accent); }
 .stop-btn { color: var(--bad); }
+
+/* Phase 4: lost sessions restore banner & queued prompt bar */
+.lost-box { margin: 8px 0; padding: 8px 10px; border: 1px solid #4a3d1e; border-radius: 10px; background: rgba(255,200,97,.05); }
+.lost-head { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--warn); margin-bottom: 4px; }
+.lost-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 3px 0; }
+.qbar { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(124,196,255,.08); font-size: 12px; }
+.qtag { color: var(--accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -48,6 +48,8 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
       interrupt: plat.supports('keys'),
       stop: plat.supports('keys'),
       focus: plat.supports('openApp') || plat.supports('openPath'),
+      resume: id === 'claude',
+      prompt: plat.supports('keys'),
     },
     async focus(session, target, settings = {}) {
       if (target === 'editor') {
@@ -86,6 +88,24 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
       await run('osascript', ['-e', keysScript('c', ['control'])], { timeout: 10000 });
       return { ok: true, action: 'stop' };
     },
+    async resume(session) {
+      if (id !== 'claude') throw httpError(501, `${name} resume is not supported`);
+      const rawId = String(session.id || '').replace(/^claude:/, '');
+      if (!rawId) throw httpError(400, 'missing session id');
+      const opts = { timeout: 15000 };
+      if (session.cwd) opts.cwd = session.cwd;
+      await run('claude', ['--resume', rawId], opts);
+      return { ok: true, action: 'resume', id: rawId };
+    },
+    async sendPrompt(session, text, settings = {}) {
+      if (!plat.supports('keys')) throw httpError(501, `${name} prompt requires macOS System Events`);
+      const app = defaultApp || settings.agentApp || 'iTerm';
+      const script = focusTerminalScript(app, session.cwd);
+      if (script) await run('osascript', ['-e', script], { timeout: 10000 }).catch(() => {});
+      await run('osascript', ['-e', keysScript(text)], { timeout: 10000 });
+      await run('osascript', ['-e', keysScript('return')], { timeout: 10000 });
+      return { ok: true, action: 'prompt' };
+    },
   };
 }
 
@@ -94,7 +114,7 @@ function makeReadOnlyAdapter({ id, name, plat, run }) {
     id,
     name,
     readOnly: true,
-    capabilities: { read: true, answer: false, interrupt: false, stop: false, focus: plat.supports('openPath') },
+    capabilities: { read: true, answer: false, interrupt: false, stop: false, focus: plat.supports('openPath'), resume: false, prompt: false },
     async focus(session, target, settings = {}) {
       if (target === 'editor' && session.cwd && path.isAbsolute(session.cwd)) {
         const [cmd, args] = plat.openFolder(settings.editorApp, session.cwd);
@@ -105,6 +125,8 @@ function makeReadOnlyAdapter({ id, name, plat, run }) {
     },
     async interrupt() { throw httpError(501, `${name} is a read-only adapter (interrupt unsupported)`); },
     async stop() { throw httpError(501, `${name} is a read-only adapter (stop unsupported)`); },
+    async resume() { throw httpError(501, `${name} is a read-only adapter (resume unsupported)`); },
+    async sendPrompt() { throw httpError(501, `${name} is a read-only adapter (prompt unsupported)`); },
   };
 }
 
@@ -157,5 +179,17 @@ export class HarnessRegistry {
     const a = this.get(session && session.source);
     if (!a) throw httpError(501, `No harness adapter for ${session && session.source}`);
     return a.stop(session, settings);
+  }
+
+  async resume(session, settings) {
+    const a = this.get(session && session.source);
+    if (!a) throw httpError(501, `No harness adapter for ${session && session.source}`);
+    return a.resume(session, settings);
+  }
+
+  async sendPrompt(session, text, settings) {
+    const a = this.get(session && session.source);
+    if (!a) throw httpError(501, `No harness adapter for ${session && session.source}`);
+    return a.sendPrompt(session, text, settings);
   }
 }

@@ -88,6 +88,7 @@ export class AgentHub {
       // Restore sessions that were finished-unseen or still active.
       const keep = raw.unseen || raw.status === 'working' || raw.status === 'attention' || raw.status === 'error';
       if (!keep) continue;
+      const wasActive = raw.status === 'working' || raw.status === 'attention';
       const s = {
         id,
         source: raw.source || id.split(':')[0] || 'claude',
@@ -97,10 +98,12 @@ export class AgentHub {
         updatedAt: raw.updatedAt || this.now(),
         finishedAt: raw.finishedAt || null,
         seenAt: raw.seenAt || null,
-        status: raw.status === 'attention' ? 'done' : (raw.status || 'done'),
-        activity: raw.activity || null,
-        message: raw.message || '',
+        status: wasActive ? 'idle' : (raw.status || 'done'),
+        lost: wasActive || !!raw.lost,
+        activity: null,
+        message: wasActive ? 'Session interrupted by restart — click Resume to restore' : (raw.message || ''),
         lastPrompt: raw.lastPrompt || null,
+        queuedPrompt: null,
         pending: null,
         unseen: !!raw.unseen,
         slot: Number.isInteger(raw.slot) && raw.slot >= 0 ? raw.slot : null,
@@ -136,9 +139,11 @@ export class AgentHub {
         finishedAt: s.finishedAt || null,
         seenAt: s.seenAt || null,
         status: s.status,
+        lost: !!s.lost,
         activity: s.activity || null,
         message: s.message || '',
         lastPrompt: s.lastPrompt || null,
+        queuedPrompt: s.queuedPrompt || null,
         unseen: !!s.unseen,
         slot: s.slot,
         turns: s.turns || 0,
@@ -187,9 +192,11 @@ export class AgentHub {
         finishedAt: null,
         seenAt: null,
         status: 'idle',
+        lost: false,
         activity: null,
         message: '',
         lastPrompt: null,
+        queuedPrompt: null,
         pending: null,
         unseen: false,
         slot: this._nextSlot(),
@@ -235,6 +242,7 @@ export class AgentHub {
       case 'UserPromptSubmit':
         this.clearPending(s);
         this._clearLeaveTimer(s.id);
+        s.lost = false;
         s.unseen = false;
         s.seenAt = null;
         s.status = 'working';
@@ -552,6 +560,8 @@ export class AgentHub {
     s.subagents = 0;
     for (const sub of s.subagentList || []) sub.status = 'done';
     s.status = 'ended';
+    s.lost = false;
+    s.queuedPrompt = null;
     s.activity = null;
     s.unseen = false;
     s.message = 'Stopped from screen';
@@ -559,6 +569,77 @@ export class AgentHub {
     this._persist();
     this.broadcast();
     return true;
+  }
+
+  markResumed(id) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    s.lost = false;
+    s.status = 'working';
+    s.activity = 'thinking';
+    s.unseen = false;
+    s.message = 'Resumed in original folder & slot';
+    this._unhideIfChanged(s);
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
+  // Queue a prompt (max 1 while working) or prepare immediate send when idle/done.
+  // Never auto-answers a pending permission or question.
+  preparePrompt(id, text) {
+    const s = this.sessions.get(id);
+    if (!s) { const e = new Error('unknown session'); e.status = 404; throw e; }
+    const clean = String(text == null ? '' : text).trim();
+    if (!clean) { const e = new Error('prompt cannot be empty'); e.status = 400; throw e; }
+    if (s.pending || s.status === 'attention') {
+      const e = new Error('session is waiting for an answer; resolve the prompt first'); e.status = 409; throw e;
+    }
+    if (s.status === 'working') {
+      if (s.queuedPrompt) {
+        const e = new Error('a prompt is already queued for this session'); e.status = 409; throw e;
+      }
+      s.queuedPrompt = { text: clean.slice(0, 1000), queuedAt: this.now() };
+      this._persist();
+      this.broadcast();
+      return { ok: true, queued: true, text: s.queuedPrompt.text };
+    }
+    return { ok: true, queued: false, text: clean.slice(0, 1000) };
+  }
+
+  markPromptSent(id, text) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    s.lost = false;
+    s.unseen = false;
+    s.queuedPrompt = null;
+    s.status = 'working';
+    s.activity = 'thinking';
+    s.turns = (s.turns || 0) + 1;
+    s.lastPrompt = clip(text, 140);
+    s.message = clip(text);
+    this._unhideIfChanged(s);
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
+  cancelQueuedPrompt(id) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    if (!s.queuedPrompt) return true;
+    s.queuedPrompt = null;
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
+  listLost() {
+    this._prune();
+    return [...this.sessions.values()]
+      .filter((s) => s.lost)
+      .sort((a, b) => (a.slot - b.slot) || (a.startedAt - b.startedAt))
+      .map((s) => ({ ...s }));
   }
 
   dismiss(id) {
@@ -660,6 +741,7 @@ export class AgentHub {
     return {
       sessions: this.enrich(this.list(), ts),
       needsYou: this.enrich(this.needsYou(), ts),
+      lost: this.listLost(),
       counts: this.counts(),
     };
   }

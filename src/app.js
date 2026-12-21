@@ -13,7 +13,7 @@ import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
 import { AgentHub } from './agents.js';
 import { HarnessRegistry } from './harnesses.js';
-import { PairingManager, scopeAllows } from './pairing.js';
+import { PairingManager, isAllowedOrigin, isLoopback, scopeAllows } from './pairing.js';
 import { JsonStore, DEFAULT_SETTINGS, validateSettings } from './store.js';
 import { TickerService } from './tickers.js';
 import { McpStdioClient, IkunaSource } from './ikuna.js';
@@ -397,6 +397,33 @@ export function createApp(config, deps = {}) {
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.stop', sessionId: id });
       return { ok: true };
     }],
+    ['POST', /^\/api\/agents\/([^/]+)\/resume$/, 'act', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      const s = agents.get(id);
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
+      await harnesses.resume(s, settings());
+      agents.markResumed(id);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.resume', sessionId: id });
+      return { ok: true };
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/prompt$/, 'admin', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      const s = agents.get(id);
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
+      const b = await readJson(req);
+      const r = agents.preparePrompt(id, b.prompt || b.text);
+      if (!r.queued) {
+        await harnesses.sendPrompt(s, r.text, settings());
+        agents.markPromptSent(id, r.text);
+      }
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: r.queued ? 'agent.queue' : 'agent.prompt', sessionId: id, detail: r.text.slice(0, 100) });
+      return r;
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/prompt\/cancel$/, 'admin', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.queue.cancel', sessionId: id });
+      return { ok: agents.cancelQueuedPrompt(id) };
+    }],
     ['POST', /^\/api\/agents\/([^/]+)\/open$/, 'act', async (req, res, m, auth) => {
       const s = agents.get(decodeURIComponent(m[1]));
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
@@ -425,7 +452,7 @@ export function createApp(config, deps = {}) {
 
   async function handle(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'X-Spareglass-Token, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'X-Spareglass-Token, X-Spareglass-Device-Key, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
@@ -437,16 +464,20 @@ export function createApp(config, deps = {}) {
       if (p === '/manifest.webmanifest') return serveManifest(res, url.searchParams);
       return serveStatic(res, p);
     }
+    if (!isAllowedOrigin(req.headers.origin, req.headers.host)) {
+      return send(res, 403, { error: 'foreign origin rejected' });
+    }
     if (p === '/api/health') return send(res, 200, { ok: true, time: Date.now() });
+    const deviceKey = req.headers['x-spareglass-device-key'] || '';
     if (p === '/api/pair/claim' && req.method === 'POST') {
       try {
         const b = await readJson(req);
-        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name }));
+        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey }));
       } catch (e) { return send(res, e.status || 400, { error: e.message }); }
     }
 
     const token = req.headers['x-spareglass-token'] || url.searchParams.get('t');
-    const auth = pairing.authenticate(token);
+    const auth = pairing.authenticate(token, { deviceKey });
     if (!auth) return send(res, 401, { error: 'bad token' });
 
     for (const [method, re, scope, fn] of routes) {
@@ -454,6 +485,9 @@ export function createApp(config, deps = {}) {
       if (!m || method !== req.method) continue;
       if (!scopeAllows(auth.scope, scope)) {
         return send(res, 403, { error: `This screen is ${auth.scope}-only (needs ${scope} scope)` });
+      }
+      if (scope === 'admin' && config.adminLoopbackOnly && !isLoopback(req.socket && req.socket.remoteAddress)) {
+        return send(res, 403, { error: 'admin routes require loopback' });
       }
       try {
         const out = await fn(req, res, m, auth);
