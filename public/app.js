@@ -612,18 +612,19 @@
     var inner = '';
 
     if (isAsk) {
-      inner = '<polygon points="32,12 52,32 32,52 12,32" fill="rgba(0,0,0,0.16)" stroke="#140e04" stroke-width="2.4"/>' +
+      inner = '<polygon points="32,12 52,32 32,52 12,32" fill="rgba(0,0,0,0.16)" stroke="#140e04" stroke-width="2.4" class="glass-beacon"/>' +
         '<text x="32" y="39" text-anchor="middle" fill="#140e04" font-size="22" font-weight="700" font-family="ui-monospace,Menlo,monospace">' +
         (s.pending && s.pending.kind === 'question' ? '?' : '!') + '</text>';
     } else if (isErr) {
-      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,107,107,0.14)" stroke="#ff6b6b" stroke-width="2"/>' +
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,107,107,0.14)" stroke="#ff6b6b" stroke-width="2" class="glass-pulse"/>' +
         '<path d="M24 24 L40 40 M40 24 L24 40" stroke="#ff6b6b" stroke-width="2.8" stroke-linecap="round"/>';
     } else if (isUnseen) {
-      inner = '<polygon points="32,13 49,32 32,51 15,32" fill="rgba(95,211,154,0.16)" stroke="#5fd39a" stroke-width="2"/>' +
+      inner = '<polygon points="32,13 49,32 32,51 15,32" fill="rgba(95,211,154,0.16)" stroke="#5fd39a" stroke-width="2" class="glass-pulse"/>' +
         '<path d="M24 32 L30 38 L41 25" fill="none" stroke="#5fd39a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
     } else {
       var act = s.activity || (s.status === 'working' ? 'thinking' : 'idle');
-      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,255,255,0.03)" stroke="' + esc(col) + '" stroke-width="1.6" stroke-opacity="0.75"/>';
+      var ringCls = s.status === 'working' ? 'glass-pulse' : 'glass-breathe';
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,255,255,0.03)" stroke="' + esc(col) + '" stroke-width="1.6" stroke-opacity="0.75" class="' + ringCls + '"/>';
       if (act === 'editing') {
         inner += '<path d="M23 39 L37 25 M34 22 L40 28 M21 41 L25 40 L22 37 Z" fill="none" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
       } else if (act === 'running') {
@@ -637,15 +638,16 @@
         inner += '<path d="M23 26 H41 M23 32 H37 M23 38 H33" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round"/>';
       } else if (act === 'delegating') {
         inner += '<circle cx="32" cy="32" r="5" fill="' + esc(col) + '"/>' +
-          '<circle cx="21" cy="24" r="3" fill="#b79cff"/><circle cx="43" cy="24" r="3" fill="#b79cff"/>' +
-          '<circle cx="32" cy="44" r="3" fill="#b79cff"/>';
+          '<g class="glass-spin"><circle cx="21" cy="24" r="3" fill="#b79cff"/><circle cx="43" cy="24" r="3" fill="#b79cff"/>' +
+          '<circle cx="32" cy="44" r="3" fill="#b79cff"/></g>';
       } else if (act === 'compacting') {
-        inner += '<path d="M20 32 H28 M25 28 L29 32 L25 36 M44 32 H36 M39 28 L35 32 L39 36" fill="none" stroke="#ffc861" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+        inner += '<path d="M20 32 H28 M25 28 L29 32 L25 36 M44 32 H36 M39 28 L35 32 L39 36" fill="none" stroke="#ffc861" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="glass-pulse"/>';
       } else if (act === 'thinking') {
         inner += '<circle cx="32" cy="32" r="10" fill="none" stroke="' + esc(col) + '" stroke-width="2" stroke-dasharray="14 8" class="glass-spin"/>' +
-          '<circle cx="32" cy="32" r="3.5" fill="' + esc(col) + '"/>';
+          '<circle cx="32" cy="32" r="3.5" fill="' + esc(col) + '" class="glass-pulse"/>';
       } else {
-        inner += '<circle cx="32" cy="32" r="6" fill="none" stroke="' + esc(col) + '" stroke-width="1.5" stroke-opacity="0.45"/>';
+        inner += '<circle cx="32" cy="32" r="9" fill="none" stroke="' + esc(col) + '" stroke-width="1.6" stroke-dasharray="8 6" class="glass-spin-slow"/>' +
+          '<circle cx="32" cy="32" r="3" fill="' + esc(col) + '" fill-opacity="0.7"/>';
       }
     }
 
@@ -654,6 +656,13 @@
       (pct > 0 ? '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + esc(ringCol) + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + C + '" transform="rotate(-90 32 32)"/>' : '') +
       inner + '</svg>';
   }
+  var PALETTE_CLI = ['#7cc4ff', '#5fd39a', '#ffc861', '#e7926a', '#b79cff', '#ff7b9c', '#56d6d6', '#a9dc76'];
+  var SHAPES_CLI = ['●', '■', '▲', '◆', '⬟', '★'];
+  function clientIdentity(key) {
+    var s = String(key || 'agent'), h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return { color: PALETTE_CLI[h % PALETTE_CLI.length], shape: SHAPES_CLI[(h >>> 8) % SHAPES_CLI.length], key: s };
+  }
   function tileSubtitle(s) {
     if (s.status === 'attention') {
       if (s.pending && s.pending.kind === 'question') return s.pending.detail || 'needs answer';
@@ -661,32 +670,62 @@
     }
     if (s.status === 'error') return s.message || 'error';
     if (s.status === 'done' && s.unseen) return 'finished · unseen' + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+    if (s.passive && s.status === 'idle') return ago(s.updatedAt) + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
     var act = s.activity || (s.status === 'working' ? 'working' : s.status);
     return act + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
   }
-  function renderNeedsYou(a, settings) {
-    var list = (a && a.needsYou) || [];
+  function renderNeedsYou(a, settings, tokens) {
+    var list = ((a && a.needsYou) || []).slice();
     var counts = (a && a.counts) || {};
     var away = settings && settings.away;
     var scopeNote = !canAct() ? ' · view-only' : '';
+
+    // Build fixed-slot map: hooked sessions keep their server-assigned slots,
+    // and recent log sessions fill open slots so the deck always shows live agents.
+    var bySlot = {};
+    var usedKeys = {};
+    var maxSlot = -1;
+    list.forEach(function (s) {
+      var sl = s.slot != null ? s.slot : 0;
+      bySlot[sl] = s;
+      usedKeys[s.source + '|' + (s.project || '')] = true;
+      if (sl > maxSlot) maxSlot = sl;
+    });
+    var gridSize = Math.max(mode === 'tv' ? 8 : 6, maxSlot + 1);
+    var logList = (tokens && tokens.sessions) || [];
+    var nextFree = 0;
+    logList.forEach(function (p) {
+      var key = p.source + '|' + (p.project || '');
+      if (usedKeys[key]) return;
+      while (bySlot[nextFree]) nextFree++;
+      if (nextFree >= gridSize) return;
+      usedKeys[key] = true;
+      var active = Date.now() - p.lastActive < 5 * 60000;
+      var proj = p.project || SRC_LABEL[p.source] || p.source;
+      var s = {
+        id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
+        slot: nextFree, status: active ? 'working' : 'idle', activity: active ? 'thinking' : null,
+        passive: true, updatedAt: p.lastActive, identity: clientIdentity(p.cwd || proj),
+        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday,
+        cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
+        message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
+          (p.model ? ' · ' + shortModel(p.model) : ''),
+      };
+      bySlot[nextFree] = s;
+      list.push(s);
+      if (nextFree > maxSlot) maxSlot = nextFree;
+    });
+
     var h = '<div class="card agents needs-page"><div class="label">Needs you' +
       '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
-      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + scopeNote + '</span></div>';
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') +
+      (!counts.attention && !counts.working && list.length ? ' · ' + list.length + ' recent' : '') + scopeNote + '</span></div>';
     h += renderLostBanner(a);
     if (!list.length) {
       h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
       return h + '</div>';
     }
 
-    // Build fixed-slot map so every agent stays locked in its physical cell.
-    var bySlot = {};
-    var maxSlot = -1;
-    list.forEach(function (s) {
-      var sl = s.slot != null ? s.slot : 0;
-      bySlot[sl] = s;
-      if (sl > maxSlot) maxSlot = sl;
-    });
-    var gridSize = Math.max(mode === 'tv' ? 8 : 6, maxSlot + 1);
     var selected = null;
     if (state.selectedTile) {
       selected = list.filter(function (x) { return x.id === state.selectedTile; })[0] || null;
@@ -768,7 +807,9 @@
     return ((d.tokens && d.tokens.sessions) || []).some(function (p) { return Date.now() - p.lastActive < 10 * 60000; });
   }
   function needsActive(d) {
-    return !!(d && d.agents && d.agents.needsYou && d.agents.needsYou.length);
+    if (!d) return false;
+    if (d.agents && d.agents.needsYou && d.agents.needsYou.length) return true;
+    return !!((d.tokens && d.tokens.sessions) || []).length;
   }
 
   function renderAgents(a, settings, tokens) {
@@ -1015,7 +1056,7 @@
     if (ig.release) add('release', null, renderRelease(ig));
     if (ig.github) add('github', null, ig.github.configured ? renderGithub(ig.github) : opsMissing('GitHub', ig.github, 'A fine-grained token with read access to pull requests and contents'));
     if (d.focus) add('focus', null, renderFocus(d.focus));
-    add('needs', null, renderNeedsYou(d.agents, d.settings));
+    add('needs', null, renderNeedsYou(d.agents, d.settings, d.tokens));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
     add('macro', null, renderMacro(d.macro));
     add('mac', null, renderMac(d));

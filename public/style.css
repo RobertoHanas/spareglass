@@ -574,7 +574,14 @@ body.tv .pmark { font-size: 18px; }
 .lens-mid { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; padding: 4px 0; }
 .glass-svg { width: 54px; height: 54px; display: block; }
 @keyframes glassSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.glass-spin { transform-origin: 32px 32px; animation: glassSpin 6s linear infinite; }
+@keyframes glassPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .65; transform: scale(.94); } }
+@keyframes glassBreathe { 0%, 100% { opacity: .72; } 50% { opacity: .35; } }
+@keyframes glassBeacon { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.glass-spin { transform-origin: 32px 32px; animation: glassSpin 5s linear infinite; }
+.glass-spin-slow { transform-origin: 32px 32px; animation: glassSpin 18s linear infinite; }
+.glass-pulse { transform-origin: 32px 32px; animation: glassPulse 2.2s ease-in-out infinite; }
+.glass-breathe { transform-origin: 32px 32px; animation: glassBreathe 4.5s ease-in-out infinite; }
+.glass-beacon { transform-origin: 32px 32px; animation: glassBeacon 1.3s ease-in-out infinite; }
 .lens-foot { width: 100%; min-width: 0; }
 .lens-name { font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lens-sub { font-size: 11px; color: var(--dim); margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
