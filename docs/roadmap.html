@@ -171,7 +171,7 @@
       </div>
       <div class="head-actions">
         <button class="primary" id="copy-md">Copy Markdown</button>
-        <button id="reset-btn">Reset to defaults</button>
+        <button id="refresh-btn">Refresh</button>
       </div>
     </header>
 
@@ -271,7 +271,9 @@
     let query = '';
 
     function save() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doneMap)); } catch {}
+      const diff = {};
+      ITEMS.forEach((x) => { if (doneMap[x.id] !== x.done) diff[x.id] = doneMap[x.id]; });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(diff)); } catch {}
     }
 
     let toastTimer;
@@ -398,11 +400,9 @@
       render();
     });
 
-    document.getElementById('reset-btn').addEventListener('click', () => {
+    document.getElementById('refresh-btn').addEventListener('click', () => {
       try { localStorage.removeItem(STORAGE_KEY); } catch {}
-      doneMap = loadDoneMap();
-      render();
-      showToast('Reset to repo defaults');
+      location.reload();
     });
 
     document.getElementById('copy-md').addEventListener('click', async () => {
