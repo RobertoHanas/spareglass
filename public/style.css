@@ -549,3 +549,40 @@ body.tv .pmark { font-size: 18px; }
 .lost-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 3px 0; }
 .qbar { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(124,196,255,.08); font-size: 12px; }
 .qtag { color: var(--accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Original Spareglass Optical Lens Tile Grid */
+.lens-grid { display: flex; flex-wrap: wrap; margin: 8px -5px 0; flex: 1 1 auto; align-content: flex-start; }
+.lens-tile {
+  flex: 1 1 30%; min-width: 112px; max-width: 33.33%; min-height: 126px; margin: 5px;
+  border: 1px solid var(--line); border-radius: 14px; background: #070a0e; color: var(--text);
+  font: inherit; padding: 8px 9px; display: flex; flex-direction: column; justify-content: space-between;
+  align-items: stretch; text-align: center; cursor: pointer; outline: none; transition: border-color .15s, transform .08s;
+}
+.lens-tile:active { transform: scale(.97); }
+.lens-tile.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(124,196,255,.22); }
+.lens-tile.empty { border-style: dashed; border-color: #161b22; background: #030406; cursor: default; opacity: .45; justify-content: flex-start; align-items: flex-end; }
+.lens-tile.st-attention { background: #e29927; border-color: #ffc861; color: #140e04; }
+.lens-tile.st-attention .lens-src, .lens-tile.st-attention .slot-tag, .lens-tile.st-attention .lens-sub { color: rgba(20,14,4,.75); }
+.lens-tile.st-error { border-color: #6b2b2b; background: rgba(255,107,107,.07); }
+.lens-tile.unseen {
+  border-color: #26593e;
+  background-image: repeating-linear-gradient(-45deg, rgba(95,211,154,.10), rgba(95,211,154,.10) 9px, transparent 9px, transparent 18px);
+}
+.lens-tile.leaving { opacity: .4; }
+.lens-top { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.lens-src { font-size: 10px; text-transform: uppercase; letter-spacing: .7px; color: var(--faint); }
+.lens-mid { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; padding: 4px 0; }
+.glass-svg { width: 54px; height: 54px; display: block; }
+@keyframes glassSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.glass-spin { transform-origin: 32px 32px; animation: glassSpin 6s linear infinite; }
+.lens-foot { width: 100%; min-width: 0; }
+.lens-name { font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lens-sub { font-size: 11px; color: var(--dim); margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.lens-drawer { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #0a0d12; }
+.lens-drawer .aprompt, .lens-drawer .amsg, .lens-drawer .ameta, .lens-drawer .ctx-bar, .lens-drawer .sub-list, .lens-drawer .pending, .lens-drawer .aacts { margin-left: 0; }
+
+body.tv .lens-tile { flex: 1 1 22%; max-width: 25%; min-height: 176px; padding: 12px 14px; }
+body.tv .glass-svg { width: 76px; height: 76px; }
+body.tv .lens-name { font-size: 19px; }
+body.tv .lens-sub { font-size: 15px; }
+body.tv .lens-src { font-size: 12px; }
