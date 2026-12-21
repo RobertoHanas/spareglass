@@ -22,6 +22,8 @@ async function boot(overrides = {}, configOver = {}) {
   const config = { root: ROOT, token: 'secret', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [], macro: { pages: [] }, ...configOver };
   const app = createApp(config, {
     ikuna: null,
+    agentStore: null,
+    pairingStore: null,
     settingsStore: memSettings(),
     tickers: { results: [{ id: 't', value: 1 }], refresh: async () => [] },
     posthog: async () => ({ configured: true, projects: [] }),

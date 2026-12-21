@@ -279,7 +279,7 @@ async function boot(platform) {
     macro: { pages: [{ name: 'Keys', buttons: [{ id: 'mk', label: 'Mission', type: 'keys', key: 'up', modifiers: ['control'] }] }] },
   };
   const app = createApp(config, {
-    platform, ikuna: null, settingsStore: memSettings(),
+    platform, ikuna: null, agentStore: null, pairingStore: null, settingsStore: memSettings(),
     tickers: { results: [], refresh: async () => [] },
     posthog: async () => ({ configured: false, projects: [] }),
     tokens: async () => null,
