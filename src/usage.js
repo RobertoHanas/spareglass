@@ -153,11 +153,12 @@ export function extractLastPrompt(text) {
     let s = '';
     if (typeof c === 'string') s = c;
     else if (Array.isArray(c)) {
-      const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string');
+      const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string' && !/^\s*<(system-reminder|command-|local-command|task-notification)/i.test(x.text));
       if (part) s = part.text;
     }
     s = s.replace(/\s+/g, ' ').trim();
-    if (s) prompt = s.length > 140 ? s.slice(0, 139) + '…' : s;
+    if (!s || /^<(system-reminder|command-|local-command|task-notification)/i.test(s)) return;
+    prompt = s.length > 140 ? s.slice(0, 139) + '…' : s;
   });
   return prompt;
 }
@@ -192,11 +193,15 @@ export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}
 
   const today = bucket();
   const week = bucket();
+  const h5 = bucket();
   const bySource = {};
   const byModel = {};
+  const bySource5h = {};
   const bySourceWeek = {};
   const byModelWeek = {};
+  const oldest5h = {};
   const seen = new Set();
+  const since5h = now - 5 * 3600000;
   let lastActivity = null;
 
   const sorted = entries.slice().sort((a, b) => a.ts - b.ts);
@@ -210,6 +215,11 @@ export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}
     if (!day) continue;
     const cost = costOf(e, pricing);
     addTo(day, e, cost);
+    if (e.ts >= since5h && e.ts <= now + 60000) {
+      addTo(h5, e, cost);
+      addTo(bySource5h[e.source] || (bySource5h[e.source] = bucket()), e, cost);
+      if (!oldest5h[e.source] || e.ts < oldest5h[e.source]) oldest5h[e.source] = e.ts;
+    }
     if (weekKeys.has(k)) {
       addTo(week, e, cost);
       addTo(bySourceWeek[e.source] || (bySourceWeek[e.source] = bucket()), e, cost);
@@ -223,11 +233,17 @@ export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}
     if (!lastActivity || e.ts > lastActivity) lastActivity = e.ts;
   }
 
+  for (const [src, b] of Object.entries(bySource5h)) {
+    b.resetsAt = oldest5h[src] ? oldest5h[src] + 5 * 3600000 : null;
+  }
+
   return {
     today,
+    h5,
     week,
     byDay: keys.map((k) => ({ date: k, ...byDay.get(k) })),
     bySource,
+    bySource5h,
     byModel: Object.entries(byModel)
       .map(([model, b]) => ({ model, ...b, priced: !!priceFor(model, pricing) }))
       .sort((a, b) => b.total - a.total),

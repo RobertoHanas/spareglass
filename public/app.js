@@ -10,8 +10,8 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['needs', 'sites', 'business', 'focus'] },
-    { id: 'agents', name: 'Agents', keys: ['agents', 'tokens', 'costs'] },
+    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
+    { id: 'agents', name: 'Agents', keys: ['needs', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
@@ -492,13 +492,27 @@
     h += '<div class="hero"><span class="big">' + money(t.today.cost, 'USD') + '</span><span class="unit">today</span>' +
       '<span class="unit">' + money(t.week.cost, 'USD') + ' · 7 days</span></div>';
     var keys = Object.keys(SOURCE_INFO).filter(function (k) { return (bw[k] && bw[k].total) || (bs[k] && bs[k].total); });
-    var maxW = Math.max.apply(null, keys.map(function (k) { return bw[k] ? bw[k].cost : 0; }).concat([0.0001]));
+    var b5 = t.bySource5h || {};
+    var caps = { claude: [20, 150], codex: [15, 100], antigravity: [20, 150] };
+    function inTime(ts) {
+      var ms = Math.max(0, ts - Date.now());
+      var m = Math.round(ms / 60000);
+      if (m < 60) return m + 'm';
+      return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+    }
     h += '<div class="costrows">';
     keys.forEach(function (k) {
-      var d = bs[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
-      h += '<div class="costrow"><div class="costname" style="color:' + SOURCE_INFO[k].color + '">' + SOURCE_INFO[k].name + '</div>' +
-        '<div class="costnums"><span><b>' + money(d.cost, 'USD') + '</b> today · ' + fmt(d.total) + '</span><span><b>' + money(w.cost, 'USD') + '</b> 7d · ' + fmt(w.total) + '</span></div>' +
-        '<div class="bar" style="width:' + Math.max(1, w.cost / maxW * 100).toFixed(1) + '%;background:' + SOURCE_INFO[k].color + '"></div></div>';
+      var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
+      var cap = caps[k] || [20, 150];
+      var pct5 = Math.min(100, Math.round(((d5.cost || 0) / cap[0]) * 100));
+      var pct7 = Math.min(100, Math.round(((w.cost || 0) / cap[1]) * 100));
+      var frees = d5.resetsAt && d5.resetsAt > Date.now() ? ' · frees ' + inTime(d5.resetsAt) : '';
+      var col = SOURCE_INFO[k].color;
+      h += '<div class="costrow"><div class="costname" style="color:' + col + '">' + SOURCE_INFO[k].name + '</div>' +
+        '<div class="costnums"><span><b>5h: ' + money(d5.cost, 'USD') + '</b> · ' + fmt(d5.total) + frees + '</span>' +
+        '<span><b>7d: ' + money(w.cost, 'USD') + '</b> · ' + fmt(w.total) + '</span></div>' +
+        '<div class="bar" style="width:' + Math.max(d5.total ? 3 : 1, pct5) + '%;background:' + (pct5 >= 85 ? '#ff9f43' : col) + '"></div>' +
+        '<div class="bar" style="width:' + Math.max(w.total ? 3 : 1, pct7) + '%;background:' + (pct7 >= 85 ? '#ff9f43' : col) + ';opacity:.45;margin-top:3px"></div></div>';
     });
     h += '</div>';
     var models = (t.byModelWeek || []).slice(0, mode === 'tv' ? 6 : 4);
@@ -760,10 +774,14 @@
       if (nextFree > maxSlot) maxSlot = nextFree;
     });
 
-    var h = '<div class="card agents needs-page"><div class="label">Needs you' +
+    var h = '<div class="card agents needs-page"><div class="label">Agent deck' +
       '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
       (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') +
       (!counts.attention && !counts.working && list.length ? ' · ' + list.length + ' recent' : '') + scopeNote + '</span></div>';
+    if (canAct()) {
+      h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
+        '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
+    }
     h += renderLostBanner(a);
     if (!list.length) {
       h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
@@ -826,16 +844,21 @@
   }
   function mergeSessions(a, tokens) {
     var live = ((a && a.sessions) || []).slice();
-    var seen = {};
-    live.forEach(function (s) { seen[s.source + '|' + (s.project || '')] = true; });
+    var hooked = {};
+    var seenId = {};
+    live.forEach(function (s) { hooked[s.source + '|' + (s.project || '')] = true; });
     ((tokens && tokens.sessions) || []).forEach(function (p) {
       var key = p.source + '|' + (p.project || '');
-      if (seen[key]) return;
-      seen[key] = true;
-      var active = Date.now() - p.lastActive < 3 * 60000;
+      if (hooked[key] || seenId[p.id]) return;
+      seenId[p.id] = true;
+      var active = Date.now() - p.lastActive < 5 * 60000;
+      var shortId = String(p.id || '').split(':').pop().slice(0, 6);
+      var proj = p.project || SRC_LABEL[p.source] || p.source;
+      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       live.push({
-        id: 'log:' + p.id, source: p.source, project: p.project || SRC_LABEL[p.source] || p.source, cwd: p.cwd,
+        id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
         status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
+        identity: clientIdentity(p.cwd || p.id || proj),
         model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday, cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
         message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
           (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +

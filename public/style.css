@@ -607,3 +607,7 @@ body.tv .lens-src { font-size: 12px; }
 .site-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
 body.tv .site-top { font-size: 18px; }
 body.tv .site-sub { font-size: 14px; }
+
+/* 5h & 7d rolling limit bars */
+.win-sub { font-size: 11px; color: var(--faint); margin-top: 4px; }
+.bar-track.thin { height: 4px; }
