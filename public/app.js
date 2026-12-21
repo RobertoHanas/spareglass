@@ -10,15 +10,17 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['focus', 'tokens', 'costs'] },
-    { id: 'agents', name: 'Agents', keys: ['needs', 'agents'] },
+    { id: 'now', name: 'Now', keys: ['needs', 'costs', 'business', 'focus'] },
+    { id: 'agents', name: 'Agents', keys: ['agents', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
-    { id: 'business', name: 'Business', keys: ['business'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
   ];
   var SECTION_OF = {};
-  SECTIONS.forEach(function (sec, i) { sec.keys.forEach(function (k) { SECTION_OF[k] = i; }); });
+  var KEY_ORDER = {};
+  SECTIONS.forEach(function (sec, i) {
+    sec.keys.forEach(function (k, ki) { SECTION_OF[k] = i; KEY_ORDER[k] = ki; });
+  });
 
   var qs = parseQuery(location.search);
   var store = safeStorage();
@@ -1037,8 +1039,10 @@
     var pages = [];
     function add(id, group, html) {
       if (!pageAllowed(id, group)) return;
-      var sec = SECTION_OF[group || id];
-      pages.push({ id: id, html: html, section: sec == null ? 0 : sec, order: pages.length });
+      var k = group || id;
+      var sec = SECTION_OF[k];
+      var ki = KEY_ORDER[k];
+      pages.push({ id: id, html: html, section: sec == null ? 0 : sec, keyOrder: ki == null ? 99 : ki, order: pages.length });
     }
     add('tokens', null, renderTokens(d.tokens, d.errors));
     add('costs', null, renderCosts(d.tokens));
@@ -1072,7 +1076,7 @@
     if (d.macro && d.macro.length) add('macro', null, renderMacro(d.macro));
     add('mac', null, renderMac(d));
     if (!pages.length) pages.push({ id: 'tokens', html: renderTokens(d.tokens, d.errors), section: 0, order: 0 });
-    pages.sort(function (a, b) { return (a.section - b.section) || (a.order - b.order); });
+    pages.sort(function (a, b) { return (a.section - b.section) || (a.keyOrder - b.keyOrder) || (a.order - b.order); });
     return pages;
   }
 
