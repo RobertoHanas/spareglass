@@ -323,7 +323,7 @@ export class AgentHub {
     const cfg = this.settings();
     const remote = !!cfg.away;
     const req = {
-      id: crypto.randomUUID(), tool: t.tool, detail: t.detail, remote,
+      id: crypto.randomUUID(), kind: 'permission', tool: t.tool, detail: t.detail, remote,
       createdAt: this.now(), expiresAt: remote ? this.now() + cfg.approveWaitSec * 1000 : null,
     };
     s.status = 'attention';
@@ -358,6 +358,84 @@ export class AgentHub {
       const timer = setTimeout(() => finish(null), cfg.approveWaitSec * 1000);
       this.waiting.set(req.id, finish);
     });
+  }
+
+  // Ask a multiple-choice or free-text question from an agent, waiting in Away mode.
+  question(evt) {
+    if (!evt || !evt.session_id) return Promise.resolve(null);
+    const s = this.upsert(`claude:${evt.session_id}`, {
+      source: evt.source || 'claude', cwd: evt.cwd || null, project: project(evt.cwd, 'Claude Code'),
+    });
+    this.clearPending(s);
+    this._clearLeaveTimer(s.id);
+    const cfg = this.settings();
+    const remote = !!cfg.away;
+    const options = Array.isArray(evt.options) ? evt.options.map((o) => clip(o, 80)).filter(Boolean).slice(0, 6) : [];
+    const prompt = clip(evt.question || evt.message || 'Needs an answer', 200);
+    const req = {
+      id: crypto.randomUUID(),
+      kind: 'question',
+      tool: 'Question',
+      detail: prompt,
+      options,
+      allowFreeText: evt.allowFreeText !== false,
+      remote,
+      createdAt: this.now(),
+      expiresAt: remote ? this.now() + cfg.approveWaitSec * 1000 : null,
+    };
+    s.status = 'attention';
+    s.activity = null;
+    s.unseen = false;
+    s.pending = req;
+    s.message = prompt;
+    this.alert(s, 'attention', `${s.project} asks`, prompt);
+    this._persist();
+    this.broadcast();
+    if (!remote) return Promise.resolve(null);
+
+    return new Promise((resolve) => {
+      const finish = (result) => {
+        if (!this.waiting.has(req.id)) return;
+        clearTimeout(timer);
+        this.waiting.delete(req.id);
+        if (s.pending && s.pending.id === req.id) {
+          s.pending = null;
+          if (result) {
+            s.status = 'working';
+            s.activity = 'thinking';
+            s.message = clip(`Answered: ${result.answer}`);
+          } else if (s.status === 'attention') {
+            s.message = `Waiting in terminal: ${prompt}`;
+          }
+          this._persist();
+          this.broadcast();
+        }
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(null), cfg.approveWaitSec * 1000);
+      this.waiting.set(req.id, finish);
+    });
+  }
+
+  // Answer a pending question or permission with prompt-id staleness check.
+  answer(sessionId, promptId, response) {
+    const s = this.sessions.get(sessionId);
+    if (!s || !s.pending || s.pending.id !== promptId || !this.waiting.has(promptId)) {
+      const e = new Error('prompt is stale or already answered'); e.status = 409; throw e;
+    }
+    const text = String(response == null ? '' : response).trim();
+    if (!text) {
+      const e = new Error('answer cannot be empty'); e.status = 400; throw e;
+    }
+    if (s.pending.kind === 'permission') {
+      const b = text.toLowerCase();
+      if (b !== 'allow' && b !== 'deny') {
+        const e = new Error('permission answer must be allow or deny'); e.status = 400; throw e;
+      }
+      return this.decide(sessionId, promptId, b);
+    }
+    this.waiting.get(promptId)({ answer: text.slice(0, 500) });
+    return { ok: true, answer: text.slice(0, 500) };
   }
 
   decide(sessionId, requestId, behavior) {

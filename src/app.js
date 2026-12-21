@@ -12,6 +12,7 @@ import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
 import { AgentHub } from './agents.js';
+import { PairingManager, scopeAllows } from './pairing.js';
 import { JsonStore, DEFAULT_SETTINGS, validateSettings } from './store.js';
 import { TickerService } from './tickers.js';
 import { McpStdioClient, IkunaSource } from './ikuna.js';
@@ -120,6 +121,8 @@ export function createApp(config, deps = {}) {
   const events = deps.events || new EventHub();
   const settingsStore = deps.settingsStore || new JsonStore(path.join(dataDir, 'settings.json'), DEFAULT_SETTINGS);
   const settings = () => settingsStore.get();
+  const pairingStore = deps.pairingStore !== undefined ? deps.pairingStore : new JsonStore(path.join(dataDir, 'screens.json'), { screens: [], audit: [] });
+  const pairing = deps.pairing || new PairingManager({ store: pairingStore, masterToken: config.token });
 
   // ---- Ikuna focus ----
   const ikunaCfg = config.ikuna || {};
@@ -231,13 +234,14 @@ export function createApp(config, deps = {}) {
     return inflight;
   }
 
-  async function snapshot() {
+  async function snapshot(auth = null) {
     let system = null;
     try { system = await getSystem(); } catch (e) { system = { error: e.message }; }
     return {
       serverTime: Date.now(),
       generatedAt: state.generatedAt,
       refreshSeconds: config.refreshSeconds,
+      auth: auth ? { id: auth.id, name: auth.name, scope: auth.scope } : { id: 'master', name: 'Host token', scope: 'admin' },
       posthog: state.posthog,
       tokens: state.tokens,
       errors: state.errors,
@@ -279,7 +283,7 @@ export function createApp(config, deps = {}) {
     try { manifest = JSON.parse(await fs.readFile(path.join(publicDir, 'manifest.webmanifest'), 'utf8')); } catch { /* defaults */ }
     const t = params.get('t');
     const q = new URLSearchParams();
-    if (t && safeEqual(t, config.token)) q.set('t', t);
+    if (t && pairing.authenticate(t)) q.set('t', t);
     for (const k of ['mode', 'pages']) if (params.get(k) && /^[\w,-]{1,80}$/.test(params.get(k))) q.set(k, params.get(k));
     const qs = q.toString();
     manifest.start_url = qs ? `./?${qs}` : './';
@@ -303,69 +307,101 @@ export function createApp(config, deps = {}) {
   }
 
   const routes = [
-    ['POST', /^\/api\/client-error$/, async (req) => {
+    ['POST', /^\/api\/client-error$/, 'view', async (req) => {
       const b = await readJson(req).catch(() => ({}));
       log('screen error:', String(b.message || '').slice(0, 300), '|', String(b.ua || '').slice(0, 160), '\n', String(b.stack || '').slice(0, 1500));
       return { ok: true };
     }],
-    ['GET', /^\/api\/data$/, async () => { if (!state.generatedAt) await refresh(); return snapshot(); }],
-    ['GET', /^\/api\/stream$/, (req, res) => { events.attach(req, res); return undefined; }],
-    ['POST', /^\/api\/refresh$/, async () => {
+    ['GET', /^\/api\/data$/, 'view', async (req, res, m, auth) => { if (!state.generatedAt) await refresh(); return snapshot(auth); }],
+    ['GET', /^\/api\/stream$/, 'view', (req, res) => { events.attach(req, res); return undefined; }],
+    ['POST', /^\/api\/refresh$/, 'act', async () => {
       await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true })]);
       return { ok: true, generatedAt: state.generatedAt };
     }],
-    ['POST', /^\/api\/action\/([\w.-]+)$/, async (req, res, m) => { const r = await actions.run(m[1]); log('action', m[1]); return r; }],
-    ['GET', /^\/api\/settings$/, async () => settings()],
-    ['POST', /^\/api\/settings$/, async (req) => {
+    ['POST', /^\/api\/action\/([\w.-]+)$/, 'act', async (req, res, m, auth) => {
+      const r = await actions.run(m[1]);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.run', detail: m[1] });
+      log('action', m[1]);
+      return r;
+    }],
+    ['GET', /^\/api\/settings$/, 'view', async () => settings()],
+    ['POST', /^\/api\/settings$/, 'admin', async (req, res, m, auth) => {
       const patch = validateSettings(await readJson(req));
       const next = settingsStore.set({ ...settings(), ...patch });
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'settings.update', detail: Object.keys(patch).join(', ') });
       events.send('settings', next);
       if ('posthogProjects' in patch || 'posthogDashboards' in patch) refresh().catch(() => {});
       return next;
     }],
-    ['GET', /^\/api\/posthog\/catalog$/, async () => {
+    ['GET', /^\/api\/screens$/, 'admin', async () => ({ screens: pairing.listScreens(), audit: pairing.auditLog(30) })],
+    ['POST', /^\/api\/screens\/pair$/, 'admin', async (req) => pairing.createPairingCode(await readJson(req))],
+    ['POST', /^\/api\/screens\/([^/]+)\/revoke$/, 'admin', async (req, res, m, auth) => pairing.revokeScreen(decodeURIComponent(m[1]), auth)],
+    ['GET', /^\/api\/posthog\/catalog$/, 'admin', async () => {
       if (!posthog.configured()) return { configured: false, projects: [] };
       const projects = await posthog.projects(true);
       return { configured: true, projects, error: posthog.discoveryError };
     }],
-    ['GET', /^\/api\/posthog\/dashboards$/, async (req) => {
+    ['GET', /^\/api\/posthog\/dashboards$/, 'admin', async (req) => {
       const project = new URL(req.url, 'http://x').searchParams.get('project');
       if (!/^\d+$/.test(String(project))) throw Object.assign(new Error('project id required'), { status: 400 });
       return { project, dashboards: await posthog.dashboards(project) };
     }],
-    ['POST', /^\/api\/hooks\/claude$/, async (req) => {
+    ['POST', /^\/api\/hooks\/claude$/, 'admin', async (req) => {
       const evt = await readJson(req);
       if (evt.hook_event_name === 'PermissionRequest') {
         const decision = await agents.permission(evt);
         return { decision };
       }
+      if (evt.hook_event_name === 'QuestionRequest') {
+        const result = await agents.question(evt);
+        return { result };
+      }
       agents.handleClaude(evt);
       return { ok: true };
     }],
-    ['POST', /^\/api\/hooks\/codex$/, async (req) => { agents.handleCodex(await readJson(req)); return { ok: true }; }],
-    ['POST', /^\/api\/agents\/([^/]+)\/decide$/, async (req, res, m) => {
+    ['POST', /^\/api\/hooks\/codex$/, 'admin', async (req) => { agents.handleCodex(await readJson(req)); return { ok: true }; }],
+    ['POST', /^\/api\/agents\/([^/]+)\/decide$/, 'act', async (req, res, m, auth) => {
       const b = await readJson(req);
-      return agents.decide(decodeURIComponent(m[1]), b.requestId, b.behavior);
+      const id = decodeURIComponent(m[1]);
+      const r = agents.decide(id, b.requestId, b.behavior);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.decide', sessionId: id, detail: b.behavior });
+      return r;
     }],
-    ['POST', /^\/api\/agents\/([^/]+)\/dismiss$/, async (req, res, m) => ({ ok: agents.dismiss(decodeURIComponent(m[1])) })],
-    ['POST', /^\/api\/agents\/([^/]+)\/seen$/, async (req, res, m) => ({ ok: agents.markSeen(decodeURIComponent(m[1])) })],
-    ['POST', /^\/api\/agents\/([^/]+)\/open$/, async (req, res, m) => {
+    ['POST', /^\/api\/agents\/([^/]+)\/answer$/, 'act', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const id = decodeURIComponent(m[1]);
+      const r = agents.answer(id, b.promptId || b.requestId, b.answer);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.answer', sessionId: id, detail: String(b.answer || '').slice(0, 100) });
+      return r;
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/dismiss$/, 'act', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.dismiss', sessionId: id });
+      return { ok: agents.dismiss(id) };
+    }],
+    ['POST', /^\/api\/agents\/([^/]+)\/seen$/, 'act', async (req, res, m) => ({ ok: agents.markSeen(decodeURIComponent(m[1])) })],
+    ['POST', /^\/api\/agents\/([^/]+)\/open$/, 'act', async (req, res, m, auth) => {
       const s = agents.get(decodeURIComponent(m[1]));
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
-      await openFor(s, (await readJson(req)).target);
+      const target = (await readJson(req)).target;
+      await openFor(s, target);
       if (agents.markSeen) agents.markSeen(s.id);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.open', sessionId: s.id, detail: target || 'app' });
       return { ok: true };
     }],
-    ['POST', /^\/api\/focus\/start$/, async (req) => {
+    ['POST', /^\/api\/focus\/start$/, 'act', async (req, res, m, auth) => {
       if (!ikuna) throw Object.assign(new Error('Ikuna disabled'), { status: 400 });
-      await ikuna.arm((await readJson(req)).minutes);
+      const minutes = (await readJson(req)).minutes;
+      await ikuna.arm(minutes);
       await refreshFocus();
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'focus.start', detail: `${minutes}m` });
       return focusState;
     }],
-    ['POST', /^\/api\/focus\/stop$/, async () => {
+    ['POST', /^\/api\/focus\/stop$/, 'act', async (req, res, m, auth) => {
       if (!ikuna) throw Object.assign(new Error('Ikuna disabled'), { status: 400 });
       await ikuna.cancel();
       await refreshFocus();
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'focus.stop' });
       return focusState;
     }],
   ];
@@ -385,15 +421,25 @@ export function createApp(config, deps = {}) {
       return serveStatic(res, p);
     }
     if (p === '/api/health') return send(res, 200, { ok: true, time: Date.now() });
+    if (p === '/api/pair/claim' && req.method === 'POST') {
+      try {
+        const b = await readJson(req);
+        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name }));
+      } catch (e) { return send(res, e.status || 400, { error: e.message }); }
+    }
 
     const token = req.headers['x-spareglass-token'] || url.searchParams.get('t');
-    if (!safeEqual(token, config.token)) return send(res, 401, { error: 'bad token' });
+    const auth = pairing.authenticate(token);
+    if (!auth) return send(res, 401, { error: 'bad token' });
 
-    for (const [method, re, fn] of routes) {
+    for (const [method, re, scope, fn] of routes) {
       const m = p.match(re);
       if (!m || method !== req.method) continue;
+      if (!scopeAllows(auth.scope, scope)) {
+        return send(res, 403, { error: `This screen is ${auth.scope}-only (needs ${scope} scope)` });
+      }
       try {
-        const out = await fn(req, res, m);
+        const out = await fn(req, res, m, auth);
         if (out !== undefined) send(res, 200, out);
       } catch (e) {
         send(res, e.status || 500, { error: e.message });
@@ -422,6 +468,7 @@ export function createApp(config, deps = {}) {
     state,
     events,
     agents,
+    pairing,
     tickers,
     integrations,
     refresh,

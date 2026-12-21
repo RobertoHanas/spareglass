@@ -45,7 +45,11 @@
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
     macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
+    screens: null, pairCode: null,
   };
+  function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
+  function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
+  function isAdmin() { return authScope() === 'admin'; }
 
   // ---------- utilities ----------
   function parseQuery(s) {
@@ -513,13 +517,48 @@
     if (parts.length) h += '<div class="ameta">' + esc(parts.join(' · ')) + '</div>';
     return h;
   }
+  function renderPending(s, away) {
+    var p = s.pending;
+    if (!p) return '';
+    var h = '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
+    if (!canAct()) {
+      return h + '<div class="phint">View-only screen · answer from an act-scoped phone or browser.</div></div>';
+    }
+    if (p.remote && p.expiresAt > Date.now()) {
+      var k = esc(s.id) + '|' + esc(p.id);
+      if (p.kind === 'question') {
+        if (p.options && p.options.length) {
+          h += '<div class="qopts">';
+          p.options.forEach(function (opt) {
+            h += '<button class="btn small qopt" data-answer-option="' + k + '|' + esc(opt) + '">' + esc(opt) + '</button>';
+          });
+          h += '</div>';
+        }
+        if (p.allowFreeText !== false) {
+          h += '<div class="qreply"><input class="qinput" type="text" placeholder="Type an answer…" data-qinput="' + k + '" />' +
+            '<button class="btn small approve" data-answer-send="' + k + '">Send</button>' +
+            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        } else {
+          h += '<div class="pbtns"><span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        }
+      } else {
+        h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
+          '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
+          '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+      }
+    } else if (!p.remote) {
+      h += '<div class="phint">Answer in terminal' + (away ? '' : ', or turn on Away mode to answer from here next time') + '.</div>';
+    }
+    return h + '</div>';
+  }
   function renderNeedsYou(a, settings) {
     var list = (a && a.needsYou) || [];
     var counts = (a && a.counts) || {};
     var away = settings && settings.away;
+    var scopeNote = !canAct() ? ' · view-only' : '';
     var h = '<div class="card agents needs-page"><div class="label">Needs you' +
       '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
-      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + scopeNote + '</span></div>';
     if (!list.length) {
       h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
       return h + '</div>';
@@ -539,20 +578,8 @@
       if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       if (s.message) h += '<div class="amsg">' + esc(s.message) + '</div>';
       h += renderAgentMeta(s);
-      var p = s.pending;
-      if (p) {
-        h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
-        if (p.remote && p.expiresAt > Date.now()) {
-          var k = esc(s.id) + '|' + esc(p.id);
-          h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
-            '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
-            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
-        } else if (!p.remote) {
-          h += '<div class="phint">Answer in terminal' + (away ? '' : ', or enable Away mode') + '.</div>';
-        }
-        h += '</div>';
-      }
-      if (!s.passive) {
+      h += renderPending(s, away);
+      if (!s.passive && canAct()) {
         h += '<div class="aacts">';
         if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
         h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
@@ -619,20 +646,8 @@
       if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       h += '<div class="amsg">' + esc(s.message) + '</div>';
       h += renderAgentMeta(s);
-      var p = s.pending;
-      if (p) {
-        h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
-        if (p.remote && p.expiresAt > Date.now()) {
-          var k = esc(s.id) + '|' + esc(p.id);
-          h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
-            '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
-            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
-        } else if (!p.remote) {
-          h += '<div class="phint">Answer in the terminal, or turn on Away mode to answer from here next time.</div>';
-        }
-        h += '</div>';
-      }
-      if (!s.passive) {
+      h += renderPending(s, away);
+      if (!s.passive && canAct()) {
         h += '<div class="aacts">';
         if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
         h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
@@ -1043,9 +1058,39 @@
       var on = pageAllowed(g[0], g[0]);
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
     });
-    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div></div>';
+    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
+    if (isAdmin()) h += renderPairingOptions();
+    h += '</div>';
     $('sheet').innerHTML = h;
     $('sheet').hidden = false;
+  }
+  function renderPairingOptions() {
+    var h = '<div class="sgroup">Paired screens &amp; audit · admin</div>';
+    h += '<div class="srow"><div><div class="sl">Pair a new screen</div><div class="sh">TV gets view-only; desk phone gets act scope</div></div>' +
+      '<div class="schips"><button class="schip" data-pair-create="view|TV board">Pair TV (view)</button>' +
+      '<button class="schip" data-pair-create="act|Desk phone">Pair Phone (act)</button></div></div>';
+    if (state.pairCode && state.pairCode.expiresAt > Date.now()) {
+      h += '<div class="srow"><div><div class="sl">Pairing code: <code>' + esc(state.pairCode.code) + '</code></div>' +
+        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ') · enter this code on the new screen</div></div></div>';
+    }
+    var sc = state.screens && state.screens.screens;
+    if (sc && sc.length) {
+      sc.forEach(function (x) {
+        if (x.revokedAt) return;
+        h += '<div class="srow"><div><div class="sl">' + esc(x.name) + ' <span class="badge">' + esc(x.scope) + '</span></div>' +
+          '<div class="sh">Last seen ' + ago(x.lastSeenAt) + '</div></div>' +
+          '<button class="btn small deny" data-revoke-screen="' + esc(x.id) + '">Revoke</button></div>';
+      });
+    } else {
+      h += '<div class="sh">No paired screens yet. Screens using the host link have admin scope.</div>';
+    }
+    var au = state.screens && state.screens.audit;
+    if (au && au.length) {
+      h += '<div class="sh">Recent audit: ' + au.slice(0, 4).map(function (e) {
+        return esc(e.screenName + ' → ' + e.action + (e.detail ? ' (' + e.detail + ')' : ''));
+      }).join(' · ') + '</div>';
+    }
+    return h;
   }
   function renderPosthogOptions(d) {
     var ph = d.posthog;
@@ -1141,11 +1186,15 @@
     setTimeout(function () { if (state.sheet) renderSheet(); }, 400);
   }
 
-  function openSheet() { state.sheet = true; renderSheet(); }
+  function loadScreens() {
+    if (!isAdmin()) return Promise.resolve();
+    return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () {});
+  }
+  function openSheet() { state.sheet = true; renderSheet(); loadScreens(); }
   function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
-    var all = ['tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var all = ['needs', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
     var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);
@@ -1318,10 +1367,24 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var raw = String($('setup-input').value || '').trim();
+      var err = $('setup-err');
+      if (/^\d{6}$/.test(raw)) {
+        err.hidden = true;
+        fetch((base || '') + '/api/pair/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: raw }),
+        }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Pairing failed'); return j; }); })
+          .then(function (j) {
+            store.set('spareglass.token', j.token);
+            location.replace('/?t=' + encodeURIComponent(j.token) + (mode ? '&mode=' + encodeURIComponent(mode) : ''));
+          })
+          .catch(function (ex) { err.textContent = ex.message; err.hidden = false; });
+        return;
+      }
       var m = raw.match(/[?&]t=([^&#\s]+)/);
       var t = m ? decodeURIComponent(m[1]) : (/^[\w-]{8,64}$/.test(raw) ? raw : '');
-      var err = $('setup-err');
-      if (!t) { err.textContent = 'That link has no ?t= access token in it.'; err.hidden = false; return; }
+      if (!t) { err.textContent = 'Enter a ?t= link or a 6-digit pairing code.'; err.hidden = false; return; }
       var origin = '';
       var o = raw.match(/^(https?:\/\/[^\/?#]+)/);
       if (o && o[1] !== location.origin) origin = o[1];
@@ -1342,7 +1405,8 @@
   }
 
   // ---------- interaction ----------
-  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen',
+  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
+    'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-pair-create', 'data-revoke-screen',
     'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
@@ -1395,6 +1459,17 @@
       case 'data-action': return feedback(t.el, api('/api/action/' + encodeURIComponent(v), 'POST'));
       case 'data-refresh': return feedback(t.el, api('/api/refresh', 'POST'), true);
       case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
+      case 'data-answer-option': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: parts.slice(2).join('|') }));
+      case 'data-answer-send': {
+        var inp = document.querySelector('[data-qinput="' + v + '"]');
+        var txt = inp ? String(inp.value || '').trim() : '';
+        if (!txt) return undefined;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: txt }));
+      }
+      case 'data-pair-create':
+        return api('/api/screens/pair', 'POST', { scope: parts[0], name: parts[1] }).then(function (r) { state.pairCode = r; renderSheet(); });
+      case 'data-revoke-screen':
+        return feedback(t.el, api('/api/screens/' + encodeURIComponent(v) + '/revoke', 'POST').then(function () { return loadScreens(); }));
       case 'data-agent-open': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/open', 'POST', { target: parts[1] }));
       case 'data-agent-dismiss': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/dismiss', 'POST'), true);
       case 'data-agent-seen': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/seen', 'POST'));

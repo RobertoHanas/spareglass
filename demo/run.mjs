@@ -183,6 +183,7 @@ let settings = { ...DEFAULT_SETTINGS, away: true, approveWaitSec: 90 };
 const app = createApp({ root: ROOT, token: TOKEN, refreshSeconds: 300, actions: DEFAULT_ACTIONS, macro: { pages: [FOCUS_MACRO_PAGE, ...DEFAULT_MACRO.pages] } }, {
   tokens: () => usage.collect(),
   agentStore: null,
+  pairingStore: null,
   ikuna, tickers, integrations, posthog, posthogService,
   settingsStore: { get: () => settings, set: (s) => (settings = s) },
   system: async () => ({ host: 'demo-mac', battery: { percent: 84, charging: true }, load: 3.2, cpus: 10, memUsedPct: 71, uptimeSec: 412000 }),
