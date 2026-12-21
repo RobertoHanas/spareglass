@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **Phase 1 — Now** | Read-only glanceability & stable Needs-you board | **Done** (`feat/phase-1-needs-you`) | `6 / 6` |
 | **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | **Done** (`feat/phase-2-pairing-and-control`) | `3 / 3` |
-| **Phase 3 — Soon** | Harness adapters, subagents & session control | Planned | `0 / 5` |
+| **Phase 3 — Soon** | Harness adapters, subagents & session control | **Done** (`feat/phase-3-harnesses-and-control`) | `5 / 5` |
 | **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | Planned | `0 / 4` |
 | **Icebox** | Low-priority / reconsider | Parked | `5 items` |
 
@@ -35,13 +35,13 @@ Zero new security surface; immediately upgrades every spare phone and TV.
 
 ---
 
-## Phase 3 — Soon · Control & extensibility `0/5`
+## Phase 3 — Soon · Control & extensibility `5/5`
 
-- [ ] **Harness adapter contract** (`priority 80/100`) — Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests. Claude Code & Codex first.
-- [ ] **Subagents detail list** (`priority 77/100`) — Expandable list of each subagent's task/type and surfacing subagent questions *(count badge & parent-stays-working already in Phase 1)*.
-- [ ] **Interrupt (`Esc`) & Stop session** (`priority 77/100`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
-- [ ] **Jump to terminal / editor** (`priority 73/100`) — Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.
-- [ ] **Hide agent tile** (`priority 72/100`) — Hide a tile until its state changes while the session keeps running.
+- [x] **Harness adapter contract** (`priority 80/100`) — Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests. Claude Code & Codex first.
+- [x] **Subagents detail list** (`priority 77/100`) — Expandable list of each subagent's task/type and surfacing subagent questions *(count badge & parent-stays-working already in Phase 1)*.
+- [x] **Interrupt (`Esc`) & Stop session** (`priority 77/100`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
+- [x] **Jump to terminal / editor** (`priority 73/100`) — Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.
+- [x] **Hide agent tile** (`priority 72/100`) — Hide a tile until its state changes while the session keeps running.
 
 ---
 

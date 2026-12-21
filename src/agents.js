@@ -106,6 +106,9 @@ export class AgentHub {
         slot: Number.isInteger(raw.slot) && raw.slot >= 0 ? raw.slot : null,
         turns: Number(raw.turns) || 0,
         subagents: Number(raw.subagents) || 0,
+        subagentList: Array.isArray(raw.subagentList) ? raw.subagentList.slice(0, 12) : [],
+        hiddenUntilChange: !!raw.hiddenUntilChange,
+        hiddenStateKey: raw.hiddenStateKey || null,
         model: raw.model || null,
         tokens: raw.tokens != null ? Number(raw.tokens) : null,
         cost: raw.cost != null ? Number(raw.cost) : null,
@@ -140,6 +143,9 @@ export class AgentHub {
         slot: s.slot,
         turns: s.turns || 0,
         subagents: s.subagents || 0,
+        subagentList: Array.isArray(s.subagentList) ? s.subagentList.slice(0, 12) : [],
+        hiddenUntilChange: !!s.hiddenUntilChange,
+        hiddenStateKey: s.hiddenStateKey || null,
         model: s.model || null,
         tokens: s.tokens != null ? s.tokens : null,
         cost: s.cost != null ? s.cost : null,
@@ -189,6 +195,9 @@ export class AgentHub {
         slot: this._nextSlot(),
         turns: 0,
         subagents: 0,
+        subagentList: [],
+        hiddenUntilChange: false,
+        hiddenStateKey: null,
         model: null,
         tokens: null,
         cost: null,
@@ -260,19 +269,32 @@ export class AgentHub {
         s.activity = 'compacting';
         s.message = 'Compacting context';
         break;
-      case 'SubagentStart':
-        s.subagents = (s.subagents || 0) + 1;
+      case 'SubagentStart': {
+        const subId = evt.subagent_id || evt.agent_id || `sub-${(s.subagentList || []).length + 1}`;
+        const task = clip(evt.description || evt.task || evt.message || 'Subagent task', 100);
+        const type = clip(evt.agent_type || evt.type || 'subagent', 30);
+        s.subagentList = (s.subagentList || []).filter((x) => x.id !== subId);
+        s.subagentList.push({ id: subId, task, type, status: 'running', startedAt: this.now() });
+        if (s.subagentList.length > 12) s.subagentList = s.subagentList.slice(-12);
+        s.subagents = s.subagentList.filter((x) => x.status === 'running').length;
         s.status = 'working';
         s.activity = 'delegating';
-        s.message = clip(evt.description || evt.message) || `Running ${s.subagents} subagent${s.subagents === 1 ? '' : 's'}`;
+        s.message = task || `Running ${s.subagents} subagent${s.subagents === 1 ? '' : 's'}`;
         break;
-      case 'SubagentStop':
-        s.subagents = Math.max(0, (s.subagents || 0) - 1);
+      }
+      case 'SubagentStop': {
+        const list = s.subagentList || [];
+        const subId = evt.subagent_id || evt.agent_id;
+        const target = (subId && list.find((x) => x.id === subId && x.status === 'running')) ||
+          list.find((x) => x.status === 'running');
+        if (target) target.status = 'done';
+        s.subagents = list.filter((x) => x.status === 'running').length;
         if (s.subagents > 0) {
           s.status = 'working';
           s.activity = 'delegating';
         }
         break;
+      }
       case 'Notification':
         s.status = 'attention';
         s.activity = null;
@@ -306,9 +328,19 @@ export class AgentHub {
       default:
         break;
     }
+    this._unhideIfChanged(s);
     this._persist();
     this.broadcast();
     return s;
+  }
+
+  _unhideIfChanged(s) {
+    if (!s || !s.hiddenUntilChange) return;
+    const key = `${s.status}:${s.activity || ''}:${s.pending ? s.pending.id : ''}`;
+    if (key !== s.hiddenStateKey) {
+      s.hiddenUntilChange = false;
+      s.hiddenStateKey = null;
+    }
   }
 
   // Resolves to {behavior:'allow'|'deny'} or null (let the terminal prompt handle it).
@@ -329,6 +361,8 @@ export class AgentHub {
     s.status = 'attention';
     s.activity = null;
     s.unseen = false;
+    s.hiddenUntilChange = false;
+    s.hiddenStateKey = null;
     s.pending = req;
     s.message = `Wants to use ${t.tool}`;
     this.alert(s, 'attention', `${s.project}: allow ${t.tool}?`, t.detail);
@@ -386,6 +420,8 @@ export class AgentHub {
     s.status = 'attention';
     s.activity = null;
     s.unseen = false;
+    s.hiddenUntilChange = false;
+    s.hiddenStateKey = null;
     s.pending = req;
     s.message = prompt;
     this.alert(s, 'attention', `${s.project} asks`, prompt);
@@ -485,6 +521,46 @@ export class AgentHub {
     return true;
   }
 
+  // Hide a tile until its state changes while the session keeps running.
+  hide(id) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    s.hiddenUntilChange = true;
+    s.hiddenStateKey = `${s.status}:${s.activity || ''}:${s.pending ? s.pending.id : ''}`;
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
+  markInterrupted(id) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    this.clearPending(s);
+    s.status = 'idle';
+    s.activity = null;
+    s.message = 'Interrupted (Esc) from screen';
+    this._unhideIfChanged(s);
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
+  markStopped(id) {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    this.clearPending(s);
+    s.subagents = 0;
+    for (const sub of s.subagentList || []) sub.status = 'done';
+    s.status = 'ended';
+    s.activity = null;
+    s.unseen = false;
+    s.message = 'Stopped from screen';
+    this._unhideIfChanged(s);
+    this._persist();
+    this.broadcast();
+    return true;
+  }
+
   dismiss(id) {
     const s = this.sessions.get(id);
     if (!s) return false;
@@ -517,6 +593,7 @@ export class AgentHub {
   list() {
     this._prune();
     return [...this.sessions.values()]
+      .filter((s) => !s.hiddenUntilChange)
       .sort((a, b) => (ACTIVE[a.status] - ACTIVE[b.status]) || (b.updatedAt - a.updatedAt))
       .map((s) => ({ ...s }));
   }
@@ -528,6 +605,7 @@ export class AgentHub {
     const now = this.now();
     const out = [];
     for (const s of this.sessions.values()) {
+      if (s.hiddenUntilChange) continue;
       const active = s.status === 'attention' || s.status === 'working' || s.status === 'error' || (s.status === 'done' && s.unseen);
       const leaving = !active && s.seenAt != null && (now - s.seenAt) < LEAVE_GRACE_MS;
       if (active || leaving) out.push({ ...s, leaving });
