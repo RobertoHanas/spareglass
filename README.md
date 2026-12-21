@@ -12,7 +12,7 @@ You run Claude Code, Codex and Antigravity all day, ship apps, and watch analyti
 
 Spareglass runs a small server on your Mac, PC or Linux box and gives every spare screen a job:
 
-- **See your agents.** Every Claude Code, Codex, Antigravity, Cursor and Grok session, what it's doing, and which one needs you. Approve or deny a Claude Code permission request from the phone on your desk.
+- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & task lists, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, answer questions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
 - **Know what they cost.** Tokens and estimated spend per tool and per model, today and over 7 days, read straight from the agents' local logs.
 - **Keep your numbers in view.** PostHog analytics and whole dashboards, Paddle or Stripe MRR and revenue, signups, Search Console, App Store installs and ratings, Sparkle update adoption.
 - **Catch what breaks a release.** Developer ID certificate and membership expiry, App Store review state, pending agreements, GitHub PRs waiting for you or failing checks.
@@ -102,6 +102,7 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 
 | Page | What it does |
 |---|---|
+| **Needs you** | Fixed-slot Optical Lens tile grid showing only working, asking, error, and finished-unseen sessions (5s grace on clear). Each tile displays an original glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
 | **Agent tokens** | Today, 7 days and a 14-day trend for Claude Code, Codex and Antigravity from their local logs, with a cost estimate per model; Cursor and Grok activity |
 | **Analytics** | PostHog per project: live visitors, today vs yesterday, trend, top pages, key events. Pick projects in Options |
 | **Dashboards** | Any PostHog dashboard (up to 4) as tiles: numbers, trend lines, funnels, breakdowns, SQL tables |
@@ -112,7 +113,7 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
 | **GitHub** | Open PRs per repo, PRs waiting for your review, PRs with failing checks, latest release per repo |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
-| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, read from their logs. With the hooks installed, Claude Code and Codex sessions also show working / needs you / done live, and **Away mode** lets you allow or deny permission requests from the screen |
+| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission/question answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
 | **This machine** | Battery, load, memory, quick actions, screen options |
 
@@ -130,8 +131,9 @@ Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones r
 
 - Runs on your own machine and your home network. No account, no cloud, no telemetry.
 - Agent usage comes from the agents' own log files on that machine. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
-- Every API call needs a random access token. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
-- For access away from home, use Tailscale instead of opening a port.
+- Every API call needs a token. Pair screens once with a 6-digit code to assign **per-screen scopes** (`view` for TVs, `act` for desk phones, `admin` for your desktop browser), revoke any screen, and review the audit log in Options. Paired screen tokens are stored SHA-256 hashed in `data/screens.json` and can bind to a device key (`X-Spareglass-Device-Key`).
+- Foreign browser `Origin` headers are rejected (`403`), and `adminLoopbackOnly` can restrict admin routes to loopback. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
+- Opt-in desktop notifications (off by default, needs-you only) and Tailscale for access away from home instead of opening a port.
 
 ## Limitations
 
@@ -162,13 +164,13 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 - Static files are served without the token; `/api/` needs it (`src/app.js:350-358`). The token rides in the screen URL as `?t=` and is copied into the manifest's `start_url`, so it sits in browser history and in the home-screen install.
 - The machine has to be awake with the process running. When it sleeps, screens keep the last data and show "<name> offline" until it comes back.
 
-**It is read-only, and that shapes the product.** It reads agent logs, PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and whatever you point a ticker at. It writes back to none of them. So:
+**Integrations are read-only, while agent control is explicitly scoped.** Spareglass reads PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and tickers without writing back to them. For agents:
 
-- you cannot prompt an agent, stop a session, or answer anything except a Claude Code permission request from a screen;
-- you cannot comment on a PR, mark a notification read, or change anything in PostHog;
-- configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet only writes `data/settings.json` (`src/store.js:31-40`);
-- those settings are shared by every screen, so Away mode is one switch for the whole house and any screen holding the token can approve a tool call (`src/agents.js:92-128`);
-- sessions and alerts live in memory, so a restart clears them. Only settings and ticker history survive in `data/`.
+- you cannot comment on a PR, mark a GitHub notification read, or change anything in PostHog;
+- interactive agent controls (answering permissions/questions, `Esc` interrupt, confirmed stop, resume, jump to terminal) require `act` scope (TVs default to `view`-only) and are audit logged; prompting/queueing requires `admin` scope and never auto-answers a pending question;
+- Antigravity, Cursor and Grok use read-only harness adapters (`501` on interrupt/stop/prompt);
+- configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet writes `data/settings.json` (`src/store.js:31-40`) and paired screens/audit live in `data/screens.json`;
+- agent slots, finished-unseen state, and interrupted (`lost`) sessions persist in `data/agents.json` across restarts (never auto-resumed); live alerts stay in memory.
 
 **The numbers are estimates.**
 
