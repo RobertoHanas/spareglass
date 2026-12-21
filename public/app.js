@@ -1044,10 +1044,8 @@
     var ph = d.posthog;
     if (ph && ph.configured && ph.projects.length) {
       ph.projects.forEach(function (p) { add('ph-' + p.id, 'analytics', renderProject(p)); });
-    } else {
-      add('ph-none', 'analytics', renderPosthogEmpty(d.errors));
     }
-    if (ph && ph.dashboards) {
+    if (ph && ph.configured && ph.dashboards) {
       var per = mode === 'tv' ? 6 : 4;
       ph.dashboards.forEach(function (db) {
         var tiles = db.tiles || [];
@@ -1057,21 +1055,20 @@
         }
       });
     }
-    add('business', null, renderBusiness(d.tickers));
+    if (d.tickers && d.tickers.length) add('business', null, renderBusiness(d.tickers));
     var ig = d.integrations || {};
-    if (ig.searchConsole) {
+    if (ig.searchConsole && ig.searchConsole.configured) {
       var sc = ig.searchConsole;
-      if (!sc.configured) add('search-0', 'search', opsMissing('Search Console', sc, 'Point it at the service account JSON key'));
-      else if (!sc.data) add('search-0', 'search', opsError('Search Console', sc));
+      if (!sc.data) add('search-0', 'search', opsError('Search Console', sc));
       else sc.data.properties.forEach(function (p, i) { add('search-' + i, 'search', renderSearchProperty(p, sc.data.through)); });
     }
-    if (ig.appStore || ig.sparkle) add('apps', null, renderApps(ig));
-    if (ig.release) add('release', null, renderRelease(ig));
-    if (ig.github) add('github', null, ig.github.configured ? renderGithub(ig.github) : opsMissing('GitHub', ig.github, 'A fine-grained token with read access to pull requests and contents'));
+    if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) add('apps', null, renderApps(ig));
+    if (ig.release && ig.release.configured) add('release', null, renderRelease(ig));
+    if (ig.github && ig.github.configured) add('github', null, renderGithub(ig.github));
     if (d.focus) add('focus', null, renderFocus(d.focus));
     add('needs', null, renderNeedsYou(d.agents, d.settings, d.tokens));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
-    add('macro', null, renderMacro(d.macro));
+    if (d.macro && d.macro.length) add('macro', null, renderMacro(d.macro));
     add('mac', null, renderMac(d));
     if (!pages.length) pages.push({ id: 'tokens', html: renderTokens(d.tokens, d.errors), section: 0, order: 0 });
     pages.sort(function (a, b) { return (a.section - b.section) || (a.order - b.order); });
@@ -1227,11 +1224,9 @@
     h += '<div class="sgroup">Screen</div>';
     h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
     h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
-    h += '<div class="srow"><div class="sl">Luminosity</div><div class="schips">';
-    [100, 80, 60, 40, 25].forEach(function (v) {
-      h += '<button class="schip' + (Number(prefs.brightness) === v ? ' on' : '') + '" data-pref-value="brightness|' + v + '">' + v + '%</button>';
-    });
-    h += '</div></div>';
+    h += '<div class="srow"><div class="sl">Luminosity</div><div class="lum-wrap">' +
+      '<input class="lum-slider" type="range" min="15" max="100" step="5" value="' + esc(prefs.brightness) + '" data-pref-range="brightness" aria-label="Screen luminosity" />' +
+      '<span class="lum-val" id="lum-val">' + esc(prefs.brightness) + '%</span></div></div>';
     if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
       h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
         'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
@@ -1245,7 +1240,7 @@
     h += '<div class="sgroup">Agent Watcher · every screen</div>';
     h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
     h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
-    h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
+    if (d.focus) h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
     h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
     h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp'], 'agentApp');
     h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
@@ -1257,14 +1252,24 @@
       h += toggleRow('Desktop notifications (needs you)', prefs.notify, 'data-pref="notify"', 'Opt-in; click opens the agent card');
       h += toggleRow('Desktop notifications (finished)', prefs.notifyDone, 'data-pref="notifyDone"');
     }
-    h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
+    if (d.tickers && d.tickers.length) h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
     h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
     h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
-    h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
-    if (mode === 'tv') h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
+    if (d.focus) h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
+    if (mode === 'tv' && d.tickers && d.tickers.length) h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
     h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
-    var groups = [['needs', 'Needs you'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs'], ['analytics', 'Analytics'], ['dashboards', 'Dashboards'], ['business', 'Business'],
-      ['search', 'Search Console'], ['apps', 'Apps'], ['release', 'Release'], ['github', 'GitHub'], ['focus', 'Focus'], ['macro', 'Macro pad'], ['mac', 'Mac']];
+    var ig = d.integrations || {};
+    var phOn = !!(d.posthog && d.posthog.configured);
+    var groups = [['needs', 'Needs you'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
+    if (phOn) { groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
+    if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
+    if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
+    if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
+    if (ig.release && ig.release.configured) groups.push(['release', 'Release']);
+    if (ig.github && ig.github.configured) groups.push(['github', 'GitHub']);
+    if (d.focus) groups.push(['focus', 'Focus']);
+    if (d.macro && d.macro.length) groups.push(['macro', 'Macro pad']);
+    groups.push(['mac', 'Mac']);
     groups.forEach(function (g) {
       var on = pageAllowed(g[0], g[0]);
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
@@ -1306,6 +1311,7 @@
   function renderPosthogOptions(d) {
     var ph = d.posthog;
     if (!ph || !ph.configured) return '';
+    if (!pageAllowed('analytics', 'analytics') && !pageAllowed('dashboards', 'dashboards')) return '';
     var h = '<div class="sgroup">PostHog projects · every screen</div>';
     var sel = ph.selectedIds || [];
     if (ph.available && ph.available.length) {
@@ -1863,6 +1869,19 @@
     setInterval(rotate, mode === 'tv' ? 5000 : ROTATE_MS);
 
     document.addEventListener('click', onClick);
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute) return;
+    var k = el.getAttribute('data-pref-range');
+    if (!k) return;
+    prefs[k] = Number(el.value) || 100;
+    savePrefs();
+    if (k === 'brightness') {
+      applyLuminosity();
+      var lbl = $('lum-val');
+      if (lbl) lbl.textContent = prefs.brightness + '%';
+    }
+  });
     var arm = function () { if (prefs.keepAwake && wake.mode !== 'wake lock' && (!wake.video || wake.video.paused)) keepAwake(); };
     document.addEventListener('touchend', arm, true);
     document.addEventListener('click', arm, true);
