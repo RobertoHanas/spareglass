@@ -45,7 +45,7 @@
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
     macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
-    screens: null, pairCode: null, stopConfirm: null,
+    screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
@@ -597,6 +597,73 @@
     }
     return h + '</div>';
   }
+  // 100% original Spareglass optical prism / glass-lens emblem per agent state.
+  // Pure inline SVG, ES2017, zero external assets, crisp on old phones & TVs.
+  function renderGlassGlyph(s) {
+    var col = (s.identity && s.identity.color) || '#7cc4ff';
+    var pct = s.contextPct != null ? Math.max(0, Math.min(100, Math.round(s.contextPct))) : 0;
+    var r = 27, C = Math.round(2 * Math.PI * r * 10) / 10;
+    var dash = Math.round((pct / 100) * C * 10) / 10;
+    var isAsk = s.status === 'attention';
+    var isErr = s.status === 'error' || s.activity === 'error';
+    var isUnseen = s.status === 'done' && s.unseen;
+    var ringCol = isAsk ? '#1a1204' : (isErr ? '#ff6b6b' : (pct >= 85 ? '#ff9f43' : (isUnseen ? '#5fd39a' : col)));
+    var trackCol = isAsk ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.09)';
+    var inner = '';
+
+    if (isAsk) {
+      inner = '<polygon points="32,12 52,32 32,52 12,32" fill="rgba(0,0,0,0.16)" stroke="#140e04" stroke-width="2.4"/>' +
+        '<text x="32" y="39" text-anchor="middle" fill="#140e04" font-size="22" font-weight="700" font-family="ui-monospace,Menlo,monospace">' +
+        (s.pending && s.pending.kind === 'question' ? '?' : '!') + '</text>';
+    } else if (isErr) {
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,107,107,0.14)" stroke="#ff6b6b" stroke-width="2"/>' +
+        '<path d="M24 24 L40 40 M40 24 L24 40" stroke="#ff6b6b" stroke-width="2.8" stroke-linecap="round"/>';
+    } else if (isUnseen) {
+      inner = '<polygon points="32,13 49,32 32,51 15,32" fill="rgba(95,211,154,0.16)" stroke="#5fd39a" stroke-width="2"/>' +
+        '<path d="M24 32 L30 38 L41 25" fill="none" stroke="#5fd39a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else {
+      var act = s.activity || (s.status === 'working' ? 'thinking' : 'idle');
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,255,255,0.03)" stroke="' + esc(col) + '" stroke-width="1.6" stroke-opacity="0.75"/>';
+      if (act === 'editing') {
+        inner += '<path d="M23 39 L37 25 M34 22 L40 28 M21 41 L25 40 L22 37 Z" fill="none" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+      } else if (act === 'running') {
+        inner += '<path d="M22 26 L29 32 L22 38 M32 38 L42 38" fill="none" stroke="' + esc(col) + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+      } else if (act === 'searching') {
+        inner += '<circle cx="30" cy="30" r="7" fill="none" stroke="' + esc(col) + '" stroke-width="2.2"/>' +
+          '<path d="M35 35 L42 42" stroke="' + esc(col) + '" stroke-width="2.4" stroke-linecap="round"/>';
+      } else if (act === 'reading') {
+        inner += '<path d="M22 25 H31 V40 H22 Z M33 25 H42 V40 H33 Z" fill="none" stroke="' + esc(col) + '" stroke-width="1.8" stroke-linejoin="round"/>';
+      } else if (act === 'planning') {
+        inner += '<path d="M23 26 H41 M23 32 H37 M23 38 H33" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round"/>';
+      } else if (act === 'delegating') {
+        inner += '<circle cx="32" cy="32" r="5" fill="' + esc(col) + '"/>' +
+          '<circle cx="21" cy="24" r="3" fill="#b79cff"/><circle cx="43" cy="24" r="3" fill="#b79cff"/>' +
+          '<circle cx="32" cy="44" r="3" fill="#b79cff"/>';
+      } else if (act === 'compacting') {
+        inner += '<path d="M20 32 H28 M25 28 L29 32 L25 36 M44 32 H36 M39 28 L35 32 L39 36" fill="none" stroke="#ffc861" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+      } else if (act === 'thinking') {
+        inner += '<circle cx="32" cy="32" r="10" fill="none" stroke="' + esc(col) + '" stroke-width="2" stroke-dasharray="14 8" class="glass-spin"/>' +
+          '<circle cx="32" cy="32" r="3.5" fill="' + esc(col) + '"/>';
+      } else {
+        inner += '<circle cx="32" cy="32" r="6" fill="none" stroke="' + esc(col) + '" stroke-width="1.5" stroke-opacity="0.45"/>';
+      }
+    }
+
+    return '<svg class="glass-svg" viewBox="0 0 64 64" aria-hidden="true">' +
+      '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + trackCol + '" stroke-width="3"/>' +
+      (pct > 0 ? '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + esc(ringCol) + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + C + '" transform="rotate(-90 32 32)"/>' : '') +
+      inner + '</svg>';
+  }
+  function tileSubtitle(s) {
+    if (s.status === 'attention') {
+      if (s.pending && s.pending.kind === 'question') return s.pending.detail || 'needs answer';
+      return s.pending ? ('allow ' + s.pending.tool + '?') : 'needs you';
+    }
+    if (s.status === 'error') return s.message || 'error';
+    if (s.status === 'done' && s.unseen) return 'finished · unseen' + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+    var act = s.activity || (s.status === 'working' ? 'working' : s.status);
+    return act + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+  }
   function renderNeedsYou(a, settings) {
     var list = (a && a.needsYou) || [];
     var counts = (a && a.counts) || {};
@@ -610,28 +677,69 @@
       h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
       return h + '</div>';
     }
-    h += '<div class="ny-grid">';
+
+    // Build fixed-slot map so every agent stays locked in its physical cell.
+    var bySlot = {};
+    var maxSlot = -1;
     list.forEach(function (s) {
-      var cls = 'ny-tile st-' + s.status + (s.status === 'done' && s.unseen ? ' unseen' : '') + (s.leaving ? ' leaving' : '');
-      var border = s.identity ? ' style="border-left-color:' + esc(s.identity.color) + '"' : '';
-      h += '<div class="' + cls + '"' + border + '>';
-      h += '<div class="agent-top">' + renderProjectMark(s) +
-        '<span class="aname">' + esc(s.project) + '</span>' +
-        '<span class="badge ' + esc(s.source) + '">' + esc(SRC_LABEL[s.source] || s.source) + '</span>' +
-        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '') +
-        '<span class="slot-tag">#' + ((s.slot != null ? s.slot : 0) + 1) + '</span></div>';
-      h += '<div class="ny-state">' + renderActivityBadge(s) +
-        '<span class="aago">' + ago(s.updatedAt) + '</span></div>';
-      if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
-      if (s.message) h += '<div class="amsg">' + esc(s.message) + '</div>';
-      h += renderAgentMeta(s);
-      h += renderSubagents(s);
-      h += renderPending(s, away);
-      h += renderPromptQueue(s);
-      h += renderAgentActions(s);
-      h += '</div>';
+      var sl = s.slot != null ? s.slot : 0;
+      bySlot[sl] = s;
+      if (sl > maxSlot) maxSlot = sl;
     });
-    return h + '</div></div>';
+    var gridSize = Math.max(mode === 'tv' ? 8 : 6, maxSlot + 1);
+    var selected = null;
+    if (state.selectedTile) {
+      selected = list.filter(function (x) { return x.id === state.selectedTile; })[0] || null;
+    }
+    if (!selected && canAct() && mode !== 'tv') {
+      selected = list.filter(function (x) { return x.status === 'attention' && x.pending; })[0] || null;
+    }
+
+    h += '<div class="lens-grid">';
+    for (var slot = 0; slot < gridSize; slot++) {
+      var s = bySlot[slot];
+      if (!s) {
+        h += '<div class="lens-tile empty"><span class="slot-tag">#' + (slot + 1) + '</span></div>';
+        continue;
+      }
+      var isSel = selected && selected.id === s.id;
+      var cls = 'lens-tile st-' + s.status +
+        (s.status === 'done' && s.unseen ? ' unseen' : '') +
+        (s.leaving ? ' leaving' : '') +
+        (isSel ? ' sel' : '');
+      h += '<button type="button" class="' + cls + '" data-tile-select="' + esc(s.id) + '">' +
+        '<div class="lens-top">' +
+          (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '<span class="lens-src">' + esc(SRC_LABEL[s.source] || s.source) + '</span>') +
+          '<span class="slot-tag">#' + (slot + 1) + '</span>' +
+        '</div>' +
+        '<div class="lens-mid">' + renderGlassGlyph(s) + '</div>' +
+        '<div class="lens-foot">' +
+          '<div class="lens-name">' + esc(s.project) + '</div>' +
+          '<div class="lens-sub">' + esc(tileSubtitle(s)) + '</div>' +
+        '</div>' +
+      '</button>';
+    }
+    h += '</div>';
+
+    // Detail & action drawer for the selected tile (kept compact below the grid).
+    if (selected) {
+      h += '<div class="lens-drawer st-' + selected.status + '">' +
+        '<div class="agent-top">' + renderProjectMark(selected) +
+          '<span class="aname">' + esc(selected.project) + '</span>' +
+          '<span class="badge ' + esc(selected.source) + '">' + esc(SRC_LABEL[selected.source] || selected.source) + '</span>' +
+          renderActivityBadge(selected) +
+          '<span class="aago">' + ago(selected.updatedAt) + '</span>' +
+        '</div>';
+      if (selected.lastPrompt) h += '<div class="aprompt">“' + esc(selected.lastPrompt) + '”</div>';
+      if (selected.message) h += '<div class="amsg">' + esc(selected.message) + '</div>';
+      h += renderAgentMeta(selected);
+      h += renderSubagents(selected);
+      h += renderPending(selected, away);
+      h += renderPromptQueue(selected);
+      h += renderAgentActions(selected);
+      h += '</div>';
+    }
+    return h + '</div>';
   }
   function mergeSessions(a, tokens) {
     var live = ((a && a.sessions) || []).slice();
@@ -1458,7 +1566,7 @@
 
   // ---------- interaction ----------
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
-    'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
+    'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
     'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
@@ -1503,6 +1611,7 @@
       case 'data-dot': return setPage(Number(v));
       case 'data-goto': $('toast').hidden = true; state.peekUntil = Date.now() + 60000; renderTakeover(); return goTo(v);
       case 'data-macro-page': state.macroPage = Number(v); return render();
+      case 'data-tile-select': state.selectedTile = (state.selectedTile === v ? null : v); return render();
       case 'data-open-sheet': return openSheet();
       case 'data-close-sheet': return closeSheet();
       case 'data-pref':
