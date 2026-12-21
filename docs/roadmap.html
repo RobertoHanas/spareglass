@@ -126,8 +126,8 @@
       font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
       font-variant-numeric: tabular-nums; white-space: nowrap;
     }
-    .pill.score-hi { color: #091d13; background: var(--good); }
-    .pill.score-mid { color: var(--accent); background: rgba(124,196,255,.15); }
+    .pill.done-badge { color: var(--good); background: rgba(95,211,154,.14); }
+    .pill.score-hi { color: var(--accent); background: rgba(124,196,255,.15); }
     .pill.score-lo { color: var(--dim); background: rgba(154,165,177,.14); }
     .pill.dep { color: var(--warn); background: rgba(255,200,97,.12); font-weight: 500; }
     .pill.rank { color: var(--faint); background: #141920; font-weight: 500; }
@@ -167,7 +167,7 @@
     <header>
       <div>
         <h1>Spareglass Roadmap</h1>
-        <p class="sub">Ranked 0–100% by RICE + Strategic Alignment · progress saves automatically in this browser</p>
+        <p class="sub">Ranked out of 100 by RICE + Strategic Alignment · progress saves automatically in this browser</p>
       </div>
       <div class="head-actions">
         <button class="primary" id="copy-md">Copy Markdown</button>
@@ -329,14 +329,15 @@
         const rows = list.map((x) => {
           const isDone = !!doneMap[x.id];
           const s = scoreOf(x);
-          const sCls = s >= 85 ? 'score-hi' : (s >= 70 ? 'score-mid' : 'score-lo');
+          const sCls = s >= 85 ? 'score-hi' : 'score-lo';
           return `<article class="item${isDone ? ' done' : ''}">
             <div class="item-row">
               <input class="item-check" type="checkbox" id="chk-${x.id}" data-id="${x.id}"${isDone ? ' checked' : ''}>
               <div class="item-body">
                 <div class="item-top">
                   <label class="ititle" for="chk-${x.id}">${esc(x.title)}</label>
-                  <span class="pill ${sCls}">${s}%</span>
+                  ${isDone ? '<span class="pill done-badge">Done</span>' : ''}
+                  <span class="pill ${sCls}" title="RICE + Strategic Alignment priority score">Priority ${s}/100</span>
                   <span class="pill rank">#${x.rank}</span>
                   ${x.dep ? `<span class="pill dep">Requires: ${esc(x.dep)}</span>` : ''}
                 </div>
@@ -413,7 +414,7 @@
         list.forEach((x) => {
           const mark = doneMap[x.id] ? 'x' : ' ';
           const dep = x.dep ? ` *(Requires: ${x.dep})*` : '';
-          lines.push(`- [${mark}] **${x.title}** (\`${scoreOf(x)}%\`) — ${x.desc}${dep}`);
+          lines.push(`- [${mark}] **${x.title}** (\`priority ${scoreOf(x)}/100\`) — ${x.desc}${dep}`);
         });
         lines.push('');
       });

@@ -18,49 +18,49 @@
 
 Zero new security surface; immediately upgrades every spare phone and TV.
 
-- [x] **Needs-you page + stable grid slots** (`94%`) — Fixed server-assigned spots across phone, TV, and browser; shows only working, asking, error, and finished-unseen agents (5s grace on clear).
-- [x] **Finished-unseen state** (`93%`) — Striped tile until focused, marked seen, or tasked; persists in `data/agents.json` across restarts.
-- [x] **Context %, cost, turns & last prompt** (`90%`) — Progress bar (orange at `>= 85%`), session tokens, estimated USD cost, turn count, and truncated last prompt.
-- [x] **Activity states** (`87%`) — Clear icon + text status (`thinking`, `reading`, `editing`, `running`, `searching`, `planning`, `delegating`, `compacting`, `error`).
-- [x] **Demo fleet simulator** (`86%`) — Scripted fixture (`demo/fleet.mjs`) exercising every state with made-up data and zero keys.
-- [x] **Project identity by folder** (`81%`) — Deterministic color + shape hash per working folder, with `config.projectColors` overrides.
+- [x] **Needs-you page + stable grid slots** (`priority 94/100`) — Fixed server-assigned spots across phone, TV, and browser; shows only working, asking, error, and finished-unseen agents (5s grace on clear).
+- [x] **Finished-unseen state** (`priority 93/100`) — Striped tile until focused, marked seen, or tasked; persists in `data/agents.json` across restarts.
+- [x] **Context %, cost, turns & last prompt** (`priority 90/100`) — Progress bar (orange at `>= 85%`), session tokens, estimated USD cost, turn count, and truncated last prompt.
+- [x] **Activity states** (`priority 87/100`) — Clear icon + text status (`thinking`, `reading`, `editing`, `running`, `searching`, `planning`, `delegating`, `compacting`, `error`).
+- [x] **Demo fleet simulator** (`priority 86/100`) — Scripted fixture (`demo/fleet.mjs`) exercising every state with made-up data and zero keys.
+- [x] **Project identity by folder** (`priority 81/100`) — Deterministic color + shape hash per working folder, with `config.projectColors` overrides.
 
 ---
 
 ## Phase 2 — Next · Security & safe remote answers `0/3`
 
-- [ ] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`89%`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
-- [ ] **Surface tuning** (`87%`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
-- [ ] **Answer questions & permissions** (`87%`) — Exact options + free text on phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
+- [ ] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`priority 89/100`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
+- [ ] **Surface tuning** (`priority 87/100`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
+- [ ] **Answer questions & permissions** (`priority 87/100`) — Exact options + free text on phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
 
 ---
 
 ## Phase 3 — Soon · Control & extensibility `0/5`
 
-- [ ] **Harness adapter contract** (`80%`) — Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests. Claude Code & Codex first.
-- [ ] **Subagents detail list** (`77%`) — Expandable list of each subagent's task/type and surfacing subagent questions *(count badge & parent-stays-working already in Phase 1)*.
-- [ ] **Interrupt (`Esc`) & Stop session** (`77%`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
-- [ ] **Jump to terminal / editor** (`73%`) — Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.
-- [ ] **Hide agent tile** (`72%`) — Hide a tile until its state changes while the session keeps running.
+- [ ] **Harness adapter contract** (`priority 80/100`) — Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests. Claude Code & Codex first.
+- [ ] **Subagents detail list** (`priority 77/100`) — Expandable list of each subagent's task/type and surfacing subagent questions *(count badge & parent-stays-working already in Phase 1)*.
+- [ ] **Interrupt (`Esc`) & Stop session** (`priority 77/100`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
+- [ ] **Jump to terminal / editor** (`priority 73/100`) — Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.
+- [ ] **Hide agent tile** (`priority 72/100`) — Hide a tile until its state changes while the session keeps running.
 
 ---
 
 ## Phase 4 — Later `0/4`
 
-- [ ] **Crash / reboot restore** (`70%`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
-- [ ] **Opt-in notifications** (`66%`) — Needs-you only by default (off until enabled); click opens the agent card.
-- [ ] **TLS device identity** (`65%`) — Per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin`.
-- [ ] **Prompt & prompt queue** (`59%`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
+- [ ] **Crash / reboot restore** (`priority 70/100`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
+- [ ] **Opt-in notifications** (`priority 66/100`) — Needs-you only by default (off until enabled); click opens the agent card.
+- [ ] **TLS device identity** (`priority 65/100`) — Per-device cert/key where old browsers support it, loopback admin only, reject foreign `Host`/`Origin`.
+- [ ] **Prompt & prompt queue** (`priority 59/100`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
 
 ---
 
 ## Icebox (parked)
 
-- [ ] **Local MCP endpoint for orchestrators** (`56%`) — Scoped hashed token, list/answer/prompt/interrupt with full audit.
-- [ ] **Multi-machine federation** (`52%`) — Watch agents across other hosts over Tailscale.
-- [ ] **Native Mac menu bar deck** (`52%`) — Compact macOS menu bar mirror of tiles *(drifts from zero-dep web wedge)*.
-- [ ] **Multiple Claude accounts + handoff** (`51%`) — Color-coded accounts and conversation handoff when usage runs out.
-- [ ] **Token-level skins & web-only agent map** (`41%`) — Cosmetic skins from existing token counts; desktop-only link graph.
+- [ ] **Local MCP endpoint for orchestrators** (`priority 56/100`) — Scoped hashed token, list/answer/prompt/interrupt with full audit.
+- [ ] **Multi-machine federation** (`priority 52/100`) — Watch agents across other hosts over Tailscale.
+- [ ] **Native Mac menu bar deck** (`priority 52/100`) — Compact macOS menu bar mirror of tiles *(drifts from zero-dep web wedge)*.
+- [ ] **Multiple Claude accounts + handoff** (`priority 51/100`) — Color-coded accounts and conversation handoff when usage runs out.
+- [ ] **Token-level skins & web-only agent map** (`priority 41/100`) — Cosmetic skins from existing token counts; desktop-only link graph.
 
 ---
 
