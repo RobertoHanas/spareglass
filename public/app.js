@@ -683,29 +683,32 @@
     // Build fixed-slot map: hooked sessions keep their server-assigned slots,
     // and recent log sessions fill open slots so the deck always shows live agents.
     var bySlot = {};
-    var usedKeys = {};
+    var hookedKeys = {};
+    var seenLogIds = {};
     var maxSlot = -1;
     list.forEach(function (s) {
       var sl = s.slot != null ? s.slot : 0;
       bySlot[sl] = s;
-      usedKeys[s.source + '|' + (s.project || '')] = true;
+      hookedKeys[s.source + '|' + (s.project || '')] = true;
       if (sl > maxSlot) maxSlot = sl;
     });
     var gridSize = Math.max(mode === 'tv' ? 8 : 6, maxSlot + 1);
     var logList = (tokens && tokens.sessions) || [];
     var nextFree = 0;
     logList.forEach(function (p) {
-      var key = p.source + '|' + (p.project || '');
-      if (usedKeys[key]) return;
+      var hkey = p.source + '|' + (p.project || '');
+      if (hookedKeys[hkey] || seenLogIds[p.id]) return;
       while (bySlot[nextFree]) nextFree++;
       if (nextFree >= gridSize) return;
-      usedKeys[key] = true;
+      seenLogIds[p.id] = true;
       var active = Date.now() - p.lastActive < 5 * 60000;
+      var shortId = String(p.id || '').split(':').pop().slice(0, 6);
       var proj = p.project || SRC_LABEL[p.source] || p.source;
+      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       var s = {
         id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
         slot: nextFree, status: active ? 'working' : 'idle', activity: active ? 'thinking' : null,
-        passive: true, updatedAt: p.lastActive, identity: clientIdentity(p.cwd || proj),
+        passive: true, updatedAt: p.lastActive, identity: clientIdentity(p.cwd || p.id || proj),
         model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday,
         cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
         message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
