@@ -70,9 +70,19 @@
     };
   }
   function loadPrefs() {
-    var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
-    try { var p = JSON.parse(store.get('spareglass.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
+    var d = { keepAwake: true, nightDim: true, brightness: 100, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
+    try {
+      var p = JSON.parse(store.get('spareglass.prefs') || '{}');
+      for (var k in p) if (k in d) d[k] = (k === 'brightness') ? (Number(p[k]) || 100) : !!p[k];
+    } catch (e) { /* defaults */ }
     return d;
+  }
+  function applyLuminosity() {
+    var h = new Date().getHours();
+    var isNight = prefs.nightDim && (h >= NIGHT_FROM || h < NIGHT_TO);
+    document.body.classList.toggle('night', isNight);
+    var sh = $('shift');
+    if (sh) sh.style.opacity = String((isNight ? Math.min(prefs.brightness, 40) : prefs.brightness) / 100);
   }
   function savePrefs() { store.set('spareglass.prefs', JSON.stringify(prefs)); }
   function esc(s) {
@@ -1216,6 +1226,12 @@
     var h = '<div class="sheet-inner"><div class="sheet-head"><span>Options</span><button class="btn small" data-close-sheet="1">Done</button></div>';
     h += '<div class="sgroup">Screen</div>';
     h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
+    h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
+    h += '<div class="srow"><div class="sl">Luminosity</div><div class="schips">';
+    [100, 80, 60, 40, 25].forEach(function (v) {
+      h += '<button class="schip' + (Number(prefs.brightness) === v ? ' on' : '') + '" data-pref-value="brightness|' + v + '">' + v + '%</button>';
+    });
+    h += '</div></div>';
     if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
       h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
         'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
@@ -1470,8 +1486,7 @@
     $('clock').textContent = t;
     var tc = $('to-clock'); if (tc) tc.textContent = t;
     $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    var h = now.getHours();
-    document.body.classList.toggle('night', h >= NIGHT_FROM || h < NIGHT_TO);
+    applyLuminosity();
 
     var cds = document.querySelectorAll('[data-countdown]');
     for (var i = 0; i < cds.length; i++) cds[i].textContent = mmss(Number(cds[i].getAttribute('data-countdown')) - Date.now());
@@ -1612,7 +1627,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -1661,9 +1676,15 @@
       case 'data-pref':
         prefs[v] = !prefs[v]; savePrefs();
         if (v === 'keepAwake') keepAwake();
+        if (v === 'nightDim') applyLuminosity();
         if ((v === 'notify' || v === 'notifyDone') && prefs[v] && typeof Notification !== 'undefined' && Notification.permission === 'default') {
           Notification.requestPermission();
         }
+        return render();
+      case 'data-pref-value':
+        prefs[parts[0]] = isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]);
+        savePrefs();
+        if (parts[0] === 'brightness') applyLuminosity();
         return render();
       case 'data-page-toggle': return togglePage(v);
       case 'data-setting': return setSetting(v, !(state.data.settings && state.data.settings[v]));
