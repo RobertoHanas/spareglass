@@ -10,8 +10,8 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['needs', 'costs', 'business', 'focus'] },
-    { id: 'agents', name: 'Agents', keys: ['agents', 'tokens'] },
+    { id: 'now', name: 'Now', keys: ['needs', 'sites', 'business', 'focus'] },
+    { id: 'agents', name: 'Agents', keys: ['agents', 'tokens', 'costs'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
@@ -225,6 +225,34 @@
           '</span></div><div class="bar" style="width:' + (pg.views / top * 100) + '%;background:var(--good)"></div>';
       });
       h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function renderSitesSummary(ph) {
+    var projects = (ph && ph.projects) || [];
+    var totalLive = 0, totalVis = 0, prevVis = 0;
+    projects.forEach(function (p) {
+      totalLive += Number(p.live) || 0;
+      totalVis += (p.today && p.today.visitors) || 0;
+      prevVis += (p.yesterday && p.yesterday.visitors) || 0;
+    });
+    var h = '<div class="card"><div class="label">Websites' +
+      '<span class="live">' + (totalLive ? '● ' + totalLive + ' live' : '● 0 live') + '</span></div>' +
+      '<div class="hero"><span class="big">' + fmt(totalVis) + '</span><span class="unit">visitors ' + delta(totalVis, prevVis) + '</span></div>';
+    h += '<div class="list">';
+    projects.slice(0, 4).forEach(function (p) {
+      var v = (p.today && p.today.visitors) || 0;
+      var y = (p.yesterday && p.yesterday.visitors) || 0;
+      var pv = (p.today && p.today.pageviews) || 0;
+      h += '<div class="site-row"><div class="site-top"><span class="name">' + esc(p.name) + '</span>' +
+        '<span class="val">' + fmt(v) + ' ' + delta(v, y) + '</span></div>' +
+        '<div class="site-sub">' + (p.live ? '<span class="live">● ' + p.live + ' live</span> · ' : '') +
+        fmt(pv) + ' views · ' + fmt(y) + ' yday</div></div>';
+    });
+    h += '</div>';
+    if (projects[0] && projects[0].series && projects[0].series.length) {
+      h += sparkline(projects[0].series.map(function (x) { return x.visitors; }), '#7cc4ff', true);
     }
     return h + '</div>';
   }
@@ -1048,6 +1076,7 @@
     add('costs', null, renderCosts(d.tokens));
     var ph = d.posthog;
     if (ph && ph.configured && ph.projects.length) {
+      add('sites', null, renderSitesSummary(ph));
       ph.projects.forEach(function (p) { add('ph-' + p.id, 'analytics', renderProject(p)); });
     }
     if (ph && ph.configured && ph.dashboards) {
@@ -1266,7 +1295,7 @@
     var ig = d.integrations || {};
     var phOn = !!(d.posthog && d.posthog.configured);
     var groups = [['needs', 'Needs you'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
-    if (phOn) { groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
+    if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
     if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
     if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
     if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
@@ -1416,7 +1445,7 @@
   function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
-    var all = ['needs', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var all = ['needs', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
     var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);

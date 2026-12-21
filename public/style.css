@@ -598,3 +598,12 @@ body.tv .lens-src { font-size: 12px; }
 .lum-wrap { display: flex; align-items: center; flex: 0 0 auto; }
 .lum-slider { width: 150px; accent-color: var(--accent); cursor: pointer; }
 .lum-val { min-width: 40px; text-align: right; font-size: 13px; color: var(--dim); margin-left: 10px; font-variant-numeric: tabular-nums; }
+
+/* Websites pulse card on Now */
+.site-row { border-top: 1px solid var(--line); padding: 7px 0 4px; }
+.site-top { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
+.site-top .name { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-right: 8px; }
+.site-top .val { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.site-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
+body.tv .site-top { font-size: 18px; }
+body.tv .site-sub { font-size: 14px; }
