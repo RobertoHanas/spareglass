@@ -40,7 +40,8 @@
   if (qs.server) store.set('spareglass.server', qs.server);
   if (qs.mode) store.set('spareglass.mode', qs.mode);
   if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
-  var mode = qs.mode || store.get('spareglass.mode') || '';
+  var isSmartTv = /Tizen|SMART-TV|Web0S|BRAVIA|AppleTV|CrKey|HbbTV/i.test(navigator.userAgent || '');
+  var mode = qs.mode || store.get('spareglass.mode') || (isSmartTv ? 'tv' : '');
 
   var prefs = loadPrefs();
   var $ = function (id) { return document.getElementById(id); };
