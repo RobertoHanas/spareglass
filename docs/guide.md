@@ -40,6 +40,8 @@ Each session has **Open** (brings your terminal forward, or Codex), **Editor** (
 
 `Esc`, **Stop** and prompts (macOS) type only into the session's own tab. iTerm is matched on the exact folder path; Terminal on a tab or window title that names the folder. If no tab or more than one matches, nothing is sent and the screen says why. They are not available for Codex, and are refused when the terminal is Ghostty or Warp.
 
+A prompt sent while a session is working is queued (one per session) and typed when the turn finishes and no subagent is still running. It is tried once: if it cannot be delivered it stays on the tile with the reason until you cancel it. The queue does not survive a server restart.
+
 ### Away mode: approve from the screen
 
 Turn on **Away mode** on the Agents page. When Claude Code asks permission for a tool, the request shows on every screen with **Allow** and **Deny** and a countdown. If nobody answers within the wait time (30 to 115 s, set in Options), the request falls back to the normal terminal prompt. With Away mode off, the hook answers instantly and the terminal behaves exactly as before.

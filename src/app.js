@@ -179,6 +179,25 @@ export function createApp(config, deps = {}) {
     isFocusing: () => !!(ikuna && ikuna.isFocusing()),
   });
 
+  // A queued prompt goes out when its turn ends: one attempt, then it stays
+  // queued with the reason until someone cancels it.
+  agents.onTurnDone = async (s, q) => {
+    const by = q.by || { id: 'master', name: 'Host token', scope: 'admin' };
+    const audit = (action, detail) => pairing.recordAudit({ screenId: by.id, screenName: by.name, scope: by.scope, action, sessionId: s.id, detail });
+    try {
+      if (by.id !== 'master' && !pairing.listScreens().some((x) => x.id === by.id && !x.revokedAt)) {
+        throw new Error('the screen that queued it was revoked');
+      }
+      await harnesses.sendPrompt(s, q.text, settings());
+      agents.markPromptSent(s.id, q.text);
+      audit('agent.queue.sent', q.text.slice(0, 100));
+    } catch (e) {
+      log('queued prompt not sent', s.id, e.message);
+      agents.markQueueFailed(s.id, e.message);
+      audit('agent.queue.failed', e.message);
+    }
+  };
+
   // ---- Actions + macro pad ----
   const macroPages = normalizeMacro(config.macro);
   const actionDefs = (config.actions || []).concat(
@@ -462,6 +481,7 @@ export function createApp(config, deps = {}) {
       const h = harnesses.list().find((x) => x.id === s.source);
       if (h && h.capabilities.prompt === false) throw Object.assign(new Error(`${h.name} does not accept prompts from Spareglass`), { status: 409 });
       const r = agents.preparePrompt(id, b.prompt || b.text);
+      if (r.queued) s.queuedPrompt.by = { id: auth.id, name: auth.name, scope: auth.scope };
       if (!r.queued) {
         await harnesses.sendPrompt(s, r.text, settings());
         agents.markPromptSent(id, r.text);

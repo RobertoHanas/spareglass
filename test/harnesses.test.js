@@ -176,3 +176,50 @@ test('a refused send leaves the session and the audit log untouched', async () =
     assert.equal((await post('/api/agents/codex%3Ac1/prompt', { prompt: 'hi' })).status, 409);
   } finally { await app.close(); }
 });
+
+async function queueApp(answer) {
+  const { reg, calls } = scripted(answer);
+  const app = createApp({ root: ROOT, token: 'admin-tok', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [] }, {
+    ikuna: null, agentStore: null, pairingStore: null, harnesses: reg, settingsStore: memSettings(),
+    tickers: { results: [], refresh: async () => [] }, posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => null, system: async () => ({}), run: async () => ({ stdout: '' }), log: () => {},
+  });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const hook = (e) => app.agents.handleClaude({ session_id: 's1', cwd: '/x/app', ...e });
+  hook({ hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  await fetch(`http://127.0.0.1:${port}/api/agents/claude%3As1/prompt`, { method: 'POST', headers: { 'X-Spareglass-Token': 'admin-tok' }, body: JSON.stringify({ prompt: 'run the tests' }) });
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  return { app, calls, hook, settle, session: () => app.agents.get('claude:s1') };
+}
+
+test('a queued prompt is sent once when the turn ends, not while subagents run', async () => {
+  const t = await queueApp('found');
+  try {
+    t.hook({ hook_event_name: 'SubagentStart', agent_id: 'a1' });
+    t.hook({ hook_event_name: 'Stop' });
+    await t.settle();
+    assert.equal(t.calls.length, 0);
+    t.hook({ hook_event_name: 'SubagentStop', agent_id: 'a1' });
+    t.hook({ hook_event_name: 'Stop' });
+    t.hook({ hook_event_name: 'Stop' });
+    await t.settle();
+    assert.equal(t.calls.length, 1);
+    assert.equal(t.session().queuedPrompt, null);
+    assert.equal(t.session().status, 'working');
+    assert.equal(t.app.pairing.auditLog(1)[0].action, 'agent.queue.sent');
+  } finally { await t.app.close(); }
+});
+
+test('a queued prompt that cannot be sent stays queued with the reason and is not retried', async () => {
+  const t = await queueApp('not_found');
+  try {
+    t.hook({ hook_event_name: 'Stop' });
+    await t.settle();
+    t.hook({ hook_event_name: 'Stop' });
+    await t.settle();
+    assert.equal(t.calls.length, 1);
+    assert.equal(t.session().queuedPrompt.text, 'run the tests');
+    assert.match(t.session().queuedPrompt.error, /No iTerm tab/);
+    assert.equal(t.app.pairing.auditLog(1)[0].action, 'agent.queue.failed');
+  } finally { await t.app.close(); }
+});

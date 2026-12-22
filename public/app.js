@@ -857,7 +857,8 @@
     if (!isAdmin() || s.passive || s.pending || s.status === 'ended') return '';
     if (s.queuedPrompt) {
       return '<div class="qbar"><span class="qtag">Queued: ' + esc(s.queuedPrompt.text) + '</span>' +
-        '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>';
+        '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>' +
+        (s.queuedPrompt.error ? '<div class="error">Not sent: ' + esc(s.queuedPrompt.error) + '</div>' : '');
     }
     if (!supports(s, 'prompt')) return '';
     var btnLabel = s.status === 'working' ? 'Queue' : 'Send';

@@ -339,7 +339,28 @@ export class AgentHub {
     this._unhideIfChanged(s);
     this._persist();
     this.broadcast();
+    if (evt.hook_event_name === 'Stop') this._turnDone(s);
     return s;
+  }
+
+  // Hands a queued prompt over once, when the turn is really finished.
+  _turnDone(s) {
+    const q = s.queuedPrompt;
+    if (!q || q.sending || q.error || s.pending || s.status !== 'done' || !this.onTurnDone) return;
+    q.sending = true;
+    this.onTurnDone(s, q);
+  }
+
+  markQueueFailed(id, reason) {
+    const s = this.sessions.get(id);
+    if (!s || !s.queuedPrompt) return false;
+    s.queuedPrompt.sending = false;
+    s.queuedPrompt.error = clip(reason, 160);
+    s.message = `Queued prompt not sent: ${s.queuedPrompt.error}`;
+    this._unhideIfChanged(s);
+    this._persist();
+    this.broadcast();
+    return true;
   }
 
   _unhideIfChanged(s) {
@@ -513,6 +534,7 @@ export class AgentHub {
     }
     this._persist();
     this.broadcast();
+    if (payload.type === 'agent-turn-complete') this._turnDone(s);
     return s;
   }
 
