@@ -50,6 +50,7 @@
     macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
+    drafts: {}, openDetails: {},
   };
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
@@ -820,7 +821,7 @@
   function renderSubagents(s) {
     var list = s.subagentList;
     if (!list || !list.length) return '';
-    var h = '<details class="sub-list"><summary>' + list.length + (list.length === 1 ? ' subagent' : ' subagents') + '</summary><ul>';
+    var h = '<details class="sub-list" data-details="sub|' + esc(s.id) + '"><summary>' + list.length + (list.length === 1 ? ' subagent' : ' subagents') + '</summary><ul>';
     list.forEach(function (sub) {
       h += '<li class="sub-item ' + esc(sub.status) + '"><span class="sub-type">' + esc(sub.type) + '</span> ' +
         (sub.task ? esc(sub.task) + ' ' : '') + '<span class="sub-st">' + esc(sub.status) + '</span></li>';
@@ -1381,6 +1382,43 @@
     return pages;
   }
 
+  // ---------- what the person is doing survives live updates ----------
+  var TEXT_INPUTS = '[data-pinput],[data-qinput]';
+  function draftKey(el) {
+    if (!el || !el.getAttribute) return null;
+    var p = el.getAttribute('data-pinput'), q = el.getAttribute('data-qinput');
+    return p != null ? 'p|' + p : (q != null ? 'q|' + q : null);
+  }
+  function each(selector, fn) { Array.prototype.forEach.call($('pages').querySelectorAll(selector), fn); }
+  // The same session shows on two pages, so focus and open state are per page.
+  function viewKey(el, key) {
+    var n = el;
+    while (n && !(n.getAttribute && n.getAttribute('data-page-id'))) n = n.parentNode;
+    return (n ? n.getAttribute('data-page-id') : '') + '|' + key;
+  }
+  function saveView() {
+    each('details[data-details]', function (el) { state.openDetails[viewKey(el, el.getAttribute('data-details'))] = el.open; });
+    var a = document.activeElement, key = draftKey(a);
+    return key ? { key: viewKey(a, key), start: a.selectionStart, end: a.selectionEnd } : null;
+  }
+  function restoreView(focus) {
+    each('details[data-details]', function (el) { el.open = !!state.openDetails[viewKey(el, el.getAttribute('data-details'))]; });
+    each(TEXT_INPUTS, function (el) {
+      var key = draftKey(el);
+      el.value = state.drafts[key] || '';
+      if (focus && viewKey(el, key) === focus.key) {
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(focus.start, focus.end);
+      }
+    });
+  }
+  // Only once the server has it, and only if nothing new was typed meanwhile.
+  function clearDraft(key, sent) {
+    if (String(state.drafts[key] || '').trim() !== sent) return;
+    delete state.drafts[key];
+    each(TEXT_INPUTS, function (el) { if (draftKey(el) === key) el.value = ''; });
+  }
+
   function render() {
     var d = state.data;
     if (!d) return;
@@ -1400,9 +1438,11 @@
     state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
     var n = pages.length;
     $('pages').className = n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1');
+    var focus = saveView();
     $('pages').innerHTML = pages.map(function (p, i) {
       return '<section class="page' + (i === state.page ? ' active' : '') + '" data-page-id="' + p.id + '">' + p.html + '</section>';
     }).join('');
+    restoreView(focus);
     renderSections();
     renderDots();
     renderBadges();
@@ -1462,7 +1502,7 @@
   }
 
   function rotate() {
-    if (state.sheet || Date.now() < state.pausedUntil) return;
+    if (state.sheet || Date.now() < state.pausedUntil || draftKey(document.activeElement)) return;
     if (mode === 'tv') {
       var secs = (state.sectionsPresent || []).filter(function (i) { return SECTIONS[i].id !== 'control'; });
       if (secs.length < 2) return;
@@ -1984,6 +2024,8 @@
     unlockAudio();
     var t = findTarget(ev.target);
     if (!t) {
+      // A tap in a text box or on a disclosure is not a "next page" tap.
+      if (/^(INPUT|SUMMARY)$/.test(ev.target.tagName)) { pause(); return; }
       if (mode !== 'tv') { pause(); setPage(state.page + 1); }
       return;
     }
@@ -2021,10 +2063,11 @@
       case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
       case 'data-answer-option': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: parts.slice(2).join('|') }));
       case 'data-answer-send': {
-        var inp = document.querySelector('[data-qinput="' + v + '"]');
+        var inp = t.el.parentNode.querySelector('input');
         var txt = inp ? String(inp.value || '').trim() : '';
         if (!txt) return undefined;
-        return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: txt }));
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: txt })
+          .then(function () { clearDraft('q|' + v, txt); }));
       }
       case 'data-pair-create':
         return api('/api/screens/pair', 'POST', { scope: parts[0], name: parts[1] }).then(function (r) { state.pairCode = r; renderSheet(); });
@@ -2037,10 +2080,11 @@
       case 'data-agent-interrupt': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/interrupt', 'POST'));
       case 'data-agent-resume': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/resume', 'POST'));
       case 'data-prompt-send': {
-        var pinp = document.querySelector('[data-pinput="' + v + '"]');
+        var pinp = t.el.parentNode.querySelector('input');
         var ptxt = pinp ? String(pinp.value || '').trim() : '';
         if (!ptxt) return undefined;
-        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt', 'POST', { prompt: ptxt }));
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt', 'POST', { prompt: ptxt })
+          .then(function () { clearDraft('p|' + v, ptxt); }));
       }
       case 'data-prompt-cancel': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt/cancel', 'POST'));
       case 'data-agent-stop': {
@@ -2067,7 +2111,8 @@
   function pause() { state.pausedUntil = Date.now() + PAUSE_AFTER_TOUCH; }
 
   var touchX = null;
-  function onTouchStart(e) { unlockAudio(); touchX = e.touches[0].clientX; }
+  // Dragging inside a text box moves the caret, it does not flip pages.
+  function onTouchStart(e) { unlockAudio(); touchX = draftKey(e.target) ? null : e.touches[0].clientX; }
   function onTouchEnd(e) {
     if (touchX == null || state.sheet) return;
     var dx = e.changedTouches[0].clientX - touchX;
@@ -2084,6 +2129,8 @@
     unlockAudio();
     var k = e.keyCode;
     if (k === 10009 || k === 27) { if (state.sheet) { closeSheet(); e.preventDefault(); } return; }
+    // In a text box, Enter and the left/right arrows belong to the text.
+    if (draftKey(document.activeElement) && (k === 13 || k === 37 || k === 39)) { pause(); return; }
     var scope = state.sheet ? '#sheet button' : '.page.active button, body.tv .page button';
     var btns = Array.prototype.slice.call(document.querySelectorAll(scope));
     var idx = btns.indexOf(document.activeElement);
@@ -2197,6 +2244,8 @@
   document.addEventListener('input', function (ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) return;
+    var dk = draftKey(el);
+    if (dk) { state.drafts[dk] = el.value; pause(); return; }
     var k = el.getAttribute('data-pref-range');
     if (!k) return;
     prefs[k] = Number(el.value) || 100;
