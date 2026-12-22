@@ -50,6 +50,14 @@ Only Claude Code exposes a permission hook, so Codex sessions show status only. 
 
 `npm run install-hooks` subscribes to `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `SubagentStart`, `SubagentStop`, `Notification`, `Stop`, `SessionEnd` and `PermissionRequest`. Run it again after updating so new events are added. Questions Claude asks you are answered in the terminal.
 
+### Budget
+
+The **Budget** card compares the estimated API cost of the last 5 hours and 7 days with caps you set yourself. It is not your provider's usage limit, which local logs do not contain. Set the caps in `config.json` (the older key `usageLimits` still works):
+
+```json
+"budgets": { "claude": { "h5": 20, "d7": 150 } }
+```
+
 ### Options
 
 Every screen has an **Options** sheet (Agents page, or "Screen options" on the Mac page):

@@ -113,7 +113,8 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Search Console** | Per property: clicks and impressions over 7 and 28 days, change vs the previous week, average position, daily clicks, top queries |
 | **Apps** | App Store Connect installs and updates (7 days), rating, live version; Sparkle feeds (version, build, publish date); update adoption from PostHog |
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
-| **GitHub** | Color-coded, clickable KPI tiles (**Open PRs**, **Review**, **Failing**), PR rows with repo pills and direct GitHub links, clickable repo chips to filter open PRs per repo in a detail sheet, and latest releases |
+| **GitHub** | Open PRs per repo, PRs waiting for your review, PRs with failing checks, latest release per repo |
+| **Budget** | Estimated API cost per tool over 5 hours and 7 days against caps you set yourself (`budgets` in `config.json`). These are not your provider's usage limits |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
 | **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |

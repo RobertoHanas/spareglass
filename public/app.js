@@ -744,11 +744,11 @@
     return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
   function renderLimits(t, limits) {
-    if (!t) return '<div class="card"><div class="label">Usage limits</div><div class="muted">No local agent logs yet.</div></div>';
+    if (!t) return '<div class="card"><div class="label">Budget</div><div class="muted">No local agent logs yet.</div></div>';
     var b5 = t.bySource5h || {}, bw = t.bySourceWeek || {};
     var defaults = { claude: { h5: 20, d7: 150 }, codex: { h5: 15, d7: 100 }, antigravity: { h5: 20, d7: 150 } };
     var cfg = limits || defaults;
-    var h = '<div class="card"><div class="label">Usage limits<span class="meta">5h &amp; 7d rolling · est.</span></div>';
+    var h = '<div class="card"><div class="label">Budget<span class="meta">5h &amp; 7d rolling · est.</span></div>';
     h += '<div class="lim-list">';
     ['claude', 'codex', 'antigravity'].forEach(function (k) {
       var info = SOURCE_INFO[k];
@@ -773,7 +773,7 @@
         '<div class="lim-sub">' + money(w.cost, 'USD') + ' / ' + money(c7, 'USD') + ' · ' + fmt(w.total) + ' tok</div>' +
       '</div>';
     });
-    h += '</div><div class="sh">API-equivalent estimates from local logs. Customize caps under <code>usageLimits</code> in <code>config.json</code>.</div></div>';
+    h += '</div><div class="sh">API-equivalent estimates from local logs against your own caps, not your provider\'s limits. Set them under <code>budgets</code> in <code>config.json</code>.</div></div>';
     return h;
   }
 
@@ -1610,7 +1610,7 @@
     h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
     var ig = d.integrations || {};
     var phOn = !!(d.posthog && d.posthog.configured);
-    var groups = [['needs', 'Agent deck'], ['limits', 'Limits (5h/7d)'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
+    var groups = [['needs', 'Agent deck'], ['limits', 'Budget (5h/7d)'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
     if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
     if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
     if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);

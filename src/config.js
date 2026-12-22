@@ -194,6 +194,8 @@ export function loadConfig({ root = ROOT, env = process.env, platform = process.
   };
 
   const cfg = deepMerge(base, user);
+  // `budgets` is the current name of `usageLimits`; both work, `budgets` wins.
+  if (user.budgets) cfg.usageLimits = deepMerge(cfg.usageLimits, user.budgets);
   if (!cfg.posthog.apiKey) cfg.posthog.apiKey = e.POSTHOG_PERSONAL_API_KEY || '';
   cfg.posthog.host = String(cfg.posthog.host).replace(/\/+$/, '');
   cfg.refreshSeconds = Math.max(30, Number(cfg.refreshSeconds) || 300);

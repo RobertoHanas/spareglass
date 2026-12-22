@@ -356,3 +356,19 @@ test('a fresh install gets defaults this platform can actually run', async () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('budget caps are read from `budgets` and from the older `usageLimits`', async () => {
+  const { loadConfig } = await import('../src/config.js');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
+  try {
+    const load = (cfg) => {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg));
+      return loadConfig({ root: dir, env: { SPAREGLASS_TOKEN: 't' }, platform: 'linux' }).usageLimits;
+    };
+    assert.deepEqual(load({ usageLimits: { claude: { h5: 7 } } }).claude, { h5: 7, d7: 150 });
+    assert.deepEqual(load({ budgets: { claude: { d7: 9 } } }).claude, { h5: 20, d7: 9 });
+    assert.equal(load({ usageLimits: { codex: { h5: 1 } }, budgets: { codex: { h5: 2 } } }).codex.h5, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
