@@ -251,3 +251,21 @@ test('other tool calls do not cancel a waiting permission', async () => {
   assert.equal(await decision, null);
   assert.equal(h.get('claude:s1').pending, null);
 });
+
+test('an idle_prompt notification leaves a finished session done and promptable', () => {
+  const alerts = [];
+  const hub = new AgentHub({
+    settings: () => ({ away: false, approveWaitSec: 90, keepFinishedMin: 30 }),
+    events: { send() {}, alert: (a) => alerts.push(a) },
+  });
+  const hook = (e) => hub.handleClaude({ session_id: 'idle1', cwd: '/x/app', ...e });
+  hook({ hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  hook({ hook_event_name: 'Stop' });
+  const before = alerts.length;
+  hook({ hook_event_name: 'Notification', notification_type: 'idle_prompt', message: 'Claude is waiting for your input' });
+  assert.equal(hub.get('claude:idle1').status, 'done');
+  assert.equal(alerts.length, before);
+  assert.equal(hub.preparePrompt('claude:idle1', 'next').queued, false);
+  hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Needs permission' });
+  assert.equal(hub.get('claude:idle1').status, 'attention');
+});

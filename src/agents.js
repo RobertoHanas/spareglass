@@ -324,6 +324,9 @@ export class AgentHub {
         break;
       }
       case 'Notification':
+        // "Waiting for your input" after a finished turn asks for nothing: the
+        // session stays done, so it still takes prompts.
+        if (evt.notification_type === 'idle_prompt' && !s.pending) break;
         s.status = 'attention';
         s.activity = null;
         s.message = clip(evt.message) || 'Needs your attention';
