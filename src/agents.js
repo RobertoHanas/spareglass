@@ -785,7 +785,7 @@ export class AgentHub {
     });
   }
 
-  payload(tokens = null) {
+  payload(tokens = this.latestTokens && this.latestTokens()) {
     const ts = tokens && tokens.sessions;
     return {
       sessions: this.enrich(this.list(), ts),
@@ -796,7 +796,7 @@ export class AgentHub {
   }
 
   broadcast() {
-    // Same enrichment as the snapshot, or live updates would drop the metrics.
-    this.events.send('agents', this.payload(this.latestTokens && this.latestTokens()));
+    // payload() enriches like the snapshot, or live updates would drop the metrics.
+    this.events.send('agents', this.payload());
   }
 }
