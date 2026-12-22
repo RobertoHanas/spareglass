@@ -226,3 +226,24 @@ test('the Tizen/file app (Origin null) gets CORS headers on /api, including pref
     await app.close();
   }
 });
+
+test('revoking a screen closes its open streams at once, and only its own', async () => {
+  const config = { root: ROOT, token: 'admin-tok', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [] };
+  const app = createApp(config, {
+    ikuna: null, agentStore: null, pairingStore: null, settingsStore: memSettings(),
+    tickers: { results: [], refresh: async () => [] }, posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => null, system: async () => ({}), run: async () => ({ stdout: '' }), log: () => {},
+  });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const { token, screen } = app.pairing.claimPairingCode(app.pairing.createPairingCode({ scope: 'view' }).code);
+    const open = async (t) => { const r = (await fetch(base + '/api/stream?t=' + t)).body.getReader(); await r.read(); return r; };
+    const revoked = [await open(token), await open(token)];
+    await open('admin-tok');
+    assert.equal(app.events.clients.size, 3);
+    await fetch(base + `/api/screens/${screen.id}/revoke`, { method: 'POST', headers: { 'X-Spareglass-Token': 'admin-tok' } });
+    for (const r of revoked) assert.equal((await r.read()).done, true);
+    assert.equal(app.events.clients.size, 1);
+  } finally { await app.close(); }
+});

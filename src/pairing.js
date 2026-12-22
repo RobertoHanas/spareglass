@@ -196,6 +196,7 @@ export class PairingManager {
         detail: `Revoked ${s.name} (${s.scope})`,
       });
       this._persist();
+      if (this.onRevoke) this.onRevoke(s.id);
     }
     return { ok: true, id: s.id };
   }

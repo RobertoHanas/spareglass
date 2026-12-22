@@ -147,6 +147,7 @@ export function createApp(config, deps = {}) {
   const settings = () => settingsStore.get();
   const pairingStore = deps.pairingStore !== undefined ? deps.pairingStore : new JsonStore(path.join(dataDir, 'screens.json'), { screens: [], audit: [] });
   const pairing = deps.pairing || new PairingManager({ store: pairingStore, masterToken: config.token });
+  pairing.onRevoke = (id) => events.disconnect(id);
 
   // ---- Ikuna focus ----
   const ikunaCfg = config.ikuna || {};
@@ -372,7 +373,7 @@ export function createApp(config, deps = {}) {
       return { ok: true };
     }],
     ['GET', /^\/api\/data$/, 'view', async (req, res, m, auth) => { if (!state.generatedAt) await refresh(); return snapshot(auth); }],
-    ['GET', /^\/api\/stream$/, 'view', (req, res) => { events.attach(req, res); return undefined; }],
+    ['GET', /^\/api\/stream$/, 'view', (req, res, m, auth) => { events.attach(req, res, auth.id); return undefined; }],
     ['POST', /^\/api\/refresh$/, 'act', async () => {
       await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true })]);
       return { ok: true, generatedAt: state.generatedAt };
