@@ -184,6 +184,18 @@ function addTo(b, e, cost) {
   b.requests += 1;
 }
 
+// Claude Code logs one response on several lines (same message and request id):
+// keep the earliest of each.
+export function dedupe(entries) {
+  const seen = new Set();
+  return entries.slice().sort((a, b) => a.ts - b.ts).filter((e) => {
+    if (!e.key) return true;
+    if (seen.has(e.key)) return false;
+    seen.add(e.key);
+    return true;
+  });
+}
+
 export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}) {
   const keys = [];
   for (let i = days - 1; i >= 0; i--) keys.push(dayKey(now - i * DAY));
@@ -200,16 +212,10 @@ export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}
   const bySourceWeek = {};
   const byModelWeek = {};
   const oldest5h = {};
-  const seen = new Set();
   const since5h = now - 5 * 3600000;
   let lastActivity = null;
 
-  const sorted = entries.slice().sort((a, b) => a.ts - b.ts);
-  for (const e of sorted) {
-    if (e.key) {
-      if (seen.has(e.key)) continue;
-      seen.add(e.key);
-    }
+  for (const e of dedupe(entries)) {
     const k = dayKey(e.ts);
     const day = byDay.get(k);
     if (!day) continue;
@@ -328,9 +334,10 @@ export class UsageCollector {
         if (now - f.mtimeMs < SESSION_WINDOW && c.entries.length) {
           const last = c.entries[c.entries.length - 1];
           const cwd = [...c.entries].reverse().find((e) => e.cwd);
-          const today = c.entries.filter((e) => dayKey(e.ts) === todayKey);
-          const totalTokens = c.entries.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0);
-          const totalCost = c.entries.reduce((a, e) => a + costOf(e, this.pricing), 0);
+          const own = dedupe(c.entries);
+          const today = own.filter((e) => dayKey(e.ts) === todayKey);
+          const totalTokens = own.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0);
+          const totalCost = own.reduce((a, e) => a + costOf(e, this.pricing), 0);
           sessions.push({
             id: `${last.source}:${sessionName(f.path)}`,
             source: last.source,
@@ -341,7 +348,7 @@ export class UsageCollector {
             tokens: totalTokens,
             tokensToday: today.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0),
             cost: Math.round(totalCost * 100) / 100,
-            turns: c.entries.length,
+            turns: own.length,
             contextPct: estimateContextPct(last),
             lastPrompt: c.lastPrompt || null,
           });

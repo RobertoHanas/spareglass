@@ -195,3 +195,16 @@ test('sessionName gives each Antigravity conversation its own id', async () => {
   assert.equal(sessionName('/h/.gemini/antigravity/brain/def/.system_generated/logs/overview.jsonl'), 'def');
   assert.equal(sessionName('/h/.claude/projects/-Users-me-app/5f1c.jsonl'), '5f1c');
 });
+
+test('per-session tiles count a repeated log line once, like the totals', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spareglass-'));
+  try {
+    const line = claudeLine('m1', 'r1', Date.now(), { input_tokens: 1000, output_tokens: 100 });
+    fs.writeFileSync(path.join(dir, 's1.jsonl'), [line, line, line].join('\n') + '\n');
+    const t = await new UsageCollector({ claudeDirs: [dir], pricing: DEFAULT_PRICING }).collect();
+    const s = t.sessions[0];
+    assert.deepEqual([s.tokens, s.tokensToday, s.turns], [1100, 1100, 1]);
+    assert.equal(s.tokens, t.today.total);
+    assert.equal(s.cost, Math.round(t.today.cost * 100) / 100);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
