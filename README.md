@@ -171,7 +171,7 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 - you cannot comment on a PR, mark a GitHub notification read, or change anything in PostHog;
 - interactive agent controls (answering permissions, `Esc` interrupt, confirmed stop, resume, jump to terminal) require `act` scope (TVs default to `view`-only) and are audit logged; prompting/queueing requires `admin` scope and never auto-answers a pending permission;
 - Antigravity, Cursor and Grok use read-only harness adapters (`501` on interrupt/stop/prompt);
-- `Esc`, stop and prompts type into a session only when exactly one iTerm tab (same folder path) or Terminal tab (title names the folder) matches; otherwise nothing is sent (`409`). They are not offered for Codex, Ghostty or Warp;
+- `Esc`, stop and prompts type into a session only when exactly one iTerm tab (same folder path) or Terminal tab (title names the folder) matches and is running something other than a shell; otherwise, or if the session has ended or was lost, nothing is sent (`409`). They are not offered for Codex, Ghostty or Warp;
 - configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet writes `data/settings.json` (`src/store.js:31-40`) and paired screens/audit live in `data/screens.json`;
 - agent slots, finished-unseen state, and interrupted (`lost`) sessions persist in `data/agents.json` across restarts (never auto-resumed); live alerts stay in memory.
 

@@ -247,6 +247,8 @@ export class AgentHub {
     const s = this.upsert(`claude:${evt.session_id}`, {
       source: 'claude', cwd: evt.cwd || null, project: project(evt.cwd, 'Claude Code'),
     });
+    // Any event but its end shows a session lost in a restart is alive after all.
+    if (evt.hook_event_name !== 'SessionEnd') s.lost = false;
     switch (evt.hook_event_name) {
       case 'SessionStart':
         // Compaction restarts the session mid-turn: an automatic one carries on.

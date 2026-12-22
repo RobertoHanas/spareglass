@@ -23,7 +23,12 @@ function appleEsc(s) {
 // Build a macOS AppleScript that finds the Terminal / iTerm tab of a folder.
 // Without `input` it focuses the first match and returns "found", or "not_found"
 // so callers can open cwd. With `input` ({ key } or { text }) it types into the
-// matched tab only, and only when exactly one matches ("ambiguous" otherwise).
+// matched tab only, and only when exactly one matching tab is running something
+// other than a shell ("ambiguous", or "no_agent" when only shells match): text
+// typed into a shell would run as a command.
+const SHELL_NAMES = ['login', 'zsh', 'bash', 'fish', 'sh', 'tcsh', 'csh', 'ksh', 'dash'];
+const NOT_AGENTS = `{"", ${SHELL_NAMES.flatMap((n) => [`"${n}"`, `"-${n}"`]).join(', ')}}`;
+
 export function focusTerminalScript(app, cwd, input = null) {
   const dir = cwd ? String(cwd).replace(/(.)\/+$/, '$1') : '';
   const name = String(app || 'iTerm');
@@ -31,9 +36,10 @@ export function focusTerminalScript(app, cwd, input = null) {
   if (!iterm && !/terminal/i.test(name)) return null;
   const target = iterm ? 'iTerm' : 'Terminal';
   if (!dir) return input ? null : `tell application "${target}" to activate\nreturn "found"`;
-  const pick = input
-    ? '  if (count of hits) > 1 then return "ambiguous"\n'
-    : '';
+  const none = input
+    ? '  if (count of hits) is 0 then\n    if shellOnly then return "no_agent"\n    return "not_found"\n  end if\n'
+      + '  if (count of hits) > 1 then return "ambiguous"\n'
+    : '  if (count of hits) is 0 then return "not_found"\n';
   if (iterm) {
     // iTerm exposes each session's path, so match the whole folder and write
     // straight to that session, whatever window is in front.
@@ -44,10 +50,16 @@ export function focusTerminalScript(app, cwd, input = null) {
         : input.key === 'ctrl-c' ? write('(character id 3)')
           : write(appleEsc(input.text)) + '    delay 0.2\n' + write('(character id 13)');
     }
-    return 'tell application "iTerm"\n  set hits to {}\n  repeat with w in windows\n    repeat with t in tabs of w\n'
+    // jobName is the session's foreground job; unreadable counts as not running.
+    const keep = !input ? 'set end of hits to {w, t, s}'
+      : 'set jobName to ""\n          try\n            tell s to set jobName to (variable named "jobName")\n          end try\n'
+        + '          if jobName is missing value then set jobName to ""\n'
+        + `          if ${NOT_AGENTS} does not contain jobName then\n            set end of hits to {w, t, s}\n`
+        + '          else\n            set shellOnly to true\n          end if';
+    return 'tell application "iTerm"\n  set hits to {}\n  set shellOnly to false\n  repeat with w in windows\n    repeat with t in tabs of w\n'
       + '      repeat with s in sessions of t\n        set p to ""\n        try\n          tell s to set p to (variable named "path")\n        end try\n'
-      + `        if p is ${appleEsc(dir)} then set end of hits to {w, t, s}\n      end repeat\n    end repeat\n  end repeat\n`
-      + '  if (count of hits) is 0 then return "not_found"\n' + pick
+      + `        if p is ${appleEsc(dir)} then\n          ${keep}\n        end if\n      end repeat\n    end repeat\n  end repeat\n`
+      + none
       + '  set {w, t, s} to item 1 of hits\n' + act.replace(/^ {4}/gm, '  ') + '  return "found"\nend tell';
   }
   // Terminal has no path property: the title must name the folder exactly. The
@@ -58,12 +70,22 @@ export function focusTerminalScript(app, cwd, input = null) {
     const press = input.key === 'escape' ? [keysScript('escape')]
       : input.key === 'ctrl-c' ? [keysScript('c', ['control'])]
         : [keysScript(input.text), 'delay 0.2', keysScript('return')];
-    keys = 'delay 0.3\ntell application "System Events" to set front to name of first application process whose frontmost is true\n'
-      + 'if front is not "Terminal" then return "not_found"\n' + press.join('\n') + '\n';
+    keys = 'delay 0.3\ntell application "System Events" to set frontApp to name of first application process whose frontmost is true\n'
+      + 'if frontApp is not "Terminal" then return "not_found"\n' + press.join('\n') + '\n';
   }
-  return 'tell application "Terminal"\n  set hits to {}\n  repeat with w in windows\n    set i to 0\n    repeat with t in tabs of w\n      set i to i + 1\n'
-    + `      if (custom title of t is ${folder}) or ((selected of t) and ((name of w is ${folder}) or (name of w starts with (${folder} & " — ")))) then set end of hits to {id of w, i}\n`
-    + '    end repeat\n  end repeat\n  if (count of hits) is 0 then return "not_found"\n' + pick
+  // `processes` lists everything on the tty, background jobs included, so ps
+  // also has to show a non-shell process in the foreground ("+").
+  const fg = `/usr/bin/awk '$1 ~ /[+]/ && $2 !~ /^-?(${SHELL_NAMES.join('|')})$/'`;
+  const keep = !input ? 'set end of hits to {id of w, i}'
+    : 'set hasAgent to false\n        try\n          repeat with n in (processes of t)\n'
+      + `            if ${NOT_AGENTS} does not contain (contents of n) then set hasAgent to true\n          end repeat\n`
+      + '          if hasAgent then\n            set ttyName to text 6 thru -1 of (tty of t)\n'
+      + `            set hasAgent to (do shell script "/bin/ps -t " & quoted form of ttyName & " -o stat=,ucomm= | ${fg}") is not ""\n`
+      + '          end if\n        on error\n          set hasAgent to false\n        end try\n'
+      + '        if hasAgent then\n          set end of hits to {id of w, i}\n        else\n          set shellOnly to true\n        end if';
+  return 'tell application "Terminal"\n  set hits to {}\n  set shellOnly to false\n  repeat with w in windows\n    set i to 0\n    repeat with t in tabs of w\n      set i to i + 1\n'
+    + `      if (custom title of t is ${folder}) or ((selected of t) and ((name of w is ${folder}) or (name of w starts with (${folder} & " — ")))) then\n        ${keep}\n      end if\n`
+    + '    end repeat\n  end repeat\n' + none
     + '  set {wid, i} to item 1 of hits\n  set selected of tab i of window id wid to true\n  set index of window id wid to 1\n  activate\nend tell\n'
     + keys + 'return "found"';
 }
@@ -75,6 +97,10 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
   async function type(session, settings, verb, input) {
     if (!plat.supports('keys')) throw httpError(501, `${name} ${verb} requires macOS System Events`);
     const app = defaultApp || settings.agentApp || 'iTerm';
+    // Its agent may be gone, leaving a shell in the tab.
+    if (session && (session.status === 'ended' || session.lost)) {
+      throw httpError(409, `This session ${session.lost ? 'was lost in a restart' : 'has ended'}, so nothing was sent`);
+    }
     const cwd = session && session.cwd;
     if (!cwd || !path.isAbsolute(cwd)) throw httpError(409, 'No folder is known for this session, so nothing was sent');
     const script = focusTerminalScript(app, cwd, input);
@@ -86,6 +112,7 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
     } catch (e) {
       throw httpError(409, `Could not reach ${app}: ${String((e && e.message) || e).split('\n')[0].slice(0, 120)}`);
     }
+    if (out === 'no_agent') throw httpError(409, 'that tab is not running an agent, so nothing was sent');
     if (out === 'ambiguous') throw httpError(409, `More than one ${app} tab matches ${cwd}, so nothing was sent`);
     if (out !== 'found') throw httpError(409, `No ${app} tab found for ${cwd}, so nothing was sent`);
     return { ok: true, action: verb };

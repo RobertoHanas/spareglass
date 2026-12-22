@@ -223,3 +223,36 @@ test('a queued prompt that cannot be sent stays queued with the reason and is no
     assert.equal(t.app.pairing.auditLog(1)[0].action, 'agent.queue.failed');
   } finally { await t.app.close(); }
 });
+
+test('ended and lost sessions get nothing typed', async () => {
+  const { reg, calls } = scripted('found');
+  for (const gone of [{ ...SES, status: 'ended' }, { ...SES, status: 'idle', lost: true }]) {
+    for (const op of [() => reg.interrupt(gone, {}), () => reg.stop(gone, {}), () => reg.sendPrompt(gone, 'ls', {})]) {
+      await assert.rejects(op, (e) => e.status === 409);
+    }
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('a tab that only runs a shell is refused, and does not count towards ambiguity', async () => {
+  const shell = scripted('no_agent');
+  await assert.rejects(shell.reg.sendPrompt(SES, 'ls', {}), (e) => e.status === 409 && e.message === 'that tab is not running an agent, so nothing was sent');
+  for (const [app, probe] of [['iTerm', 'variable named "jobName"'], ['Terminal', 'processes of t']]) {
+    const script = focusTerminalScript(app, '/x/app', { text: 'hi' });
+    assert.ok(script.includes(probe));
+    for (const n of ['""', '"login"', '"-zsh"', '"zsh"', '"bash"', '"fish"', '"sh"', '"tcsh"']) assert.ok(script.includes(n), n);
+    // The check filters the hits, before they are counted and typed into.
+    assert.ok(script.indexOf(probe) < script.indexOf('set end of hits'));
+    assert.ok(script.indexOf('set end of hits') < script.indexOf('> 1 then return "ambiguous"'));
+    assert.ok(script.includes('if shellOnly then return "no_agent"'));
+    assert.ok(!focusTerminalScript(app, '/x/app').includes(probe), 'focusing needs no agent');
+  }
+});
+
+test('a hook event shows a lost session is alive again', () => {
+  const app = createApp({ root: ROOT, token: 't', actions: [] }, { ikuna: null, agentStore: null, pairingStore: null, settingsStore: memSettings() });
+  app.agents.upsert('claude:s1', { source: 'claude', cwd: '/x/app', lost: true });
+  app.agents.handleClaude({ session_id: 's1', cwd: '/x/app', hook_event_name: 'PreToolUse', tool_name: 'Read' });
+  assert.equal(app.agents.get('claude:s1').lost, false);
+  app.events.close();
+});

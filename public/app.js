@@ -854,7 +854,7 @@
     return h + '</div>';
   }
   function renderPromptQueue(s) {
-    if (!isAdmin() || s.passive || s.pending || s.status === 'ended') return '';
+    if (!isAdmin() || s.passive || s.pending || s.lost || s.status === 'ended') return '';
     if (s.queuedPrompt) {
       return '<div class="qbar"><span class="qtag">Queued: ' + esc(s.queuedPrompt.text) + '</span>' +
         '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>' +

@@ -38,7 +38,7 @@ What each screen shows:
 
 Each session has **Open** (brings your terminal forward, or Codex), **Editor** (opens the project folder in your editor) and **Dismiss**. **Open** is macOS-only (it needs `open -a`); on Windows and Linux **Editor** opens the folder in your default app and **Open** says why it cannot.
 
-`Esc`, **Stop** and prompts (macOS) type only into the session's own tab. iTerm is matched on the exact folder path; Terminal on a tab or window title that names the folder. If no tab or more than one matches, nothing is sent and the screen says why. They are not available for Codex, and are refused when the terminal is Ghostty or Warp.
+`Esc`, **Stop** and prompts (macOS) type only into the session's own tab. iTerm is matched on the exact folder path; Terminal on a tab or window title that names the folder. The tab must also be running something other than a shell, so a prompt is never typed at a shell prompt after the agent has exited. If no such tab or more than one matches, or the session has ended or was lost in a restart, nothing is sent and the screen says why. They are not available for Codex, and are refused when the terminal is Ghostty or Warp.
 
 A prompt sent while a session is working is queued (one per session) and typed when the turn finishes and no subagent is still running. It is tried once: if it cannot be delivered it stays on the tile with the reason until you cancel it. The queue does not survive a server restart.
 
