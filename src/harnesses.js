@@ -20,19 +20,20 @@ function appleEsc(s) {
   return '"' + String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
-// Build a macOS AppleScript that focuses a Terminal / iTerm window matching a folder.
+// Build a macOS AppleScript that focuses a Terminal / iTerm tab matching a folder.
+// Returns "found" if an existing tab matched, or "not_found" so callers can open cwd.
 export function focusTerminalScript(app, cwd) {
   const folder = cwd ? path.basename(String(cwd)) : '';
   const name = String(app || 'iTerm');
   if (/iterm/i.test(name)) {
     return folder
-      ? `tell application "iTerm" to activate\ntell application "iTerm"\n  repeat with w in windows\n    repeat with t in tabs of w\n      if name of current session of t contains ${appleEsc(folder)} then\n        select t\n        select w\n        return\n      end if\n    end repeat\n  end repeat\nend tell`
-      : 'tell application "iTerm" to activate';
+      ? `tell application "iTerm"\n  activate\n  repeat with w in windows\n    repeat with t in tabs of w\n      set s to current session of t\n      set p to ""\n      try\n        set p to (variable named "path" of s)\n      end try\n      if (name of s contains ${appleEsc(folder)}) or (p contains ${appleEsc(folder)}) then\n        select t\n        select w\n        return "found"\n      end if\n    end repeat\n  end repeat\n  return "not_found"\nend tell`
+      : 'tell application "iTerm" to activate\nreturn "found"';
   }
   if (/terminal/i.test(name)) {
     return folder
-      ? `tell application "Terminal" to activate\ntell application "Terminal"\n  repeat with w in windows\n    if name of w contains ${appleEsc(folder)} then\n      set index of w to 1\n      return\n    end if\n  end repeat\nend tell`
-      : 'tell application "Terminal" to activate';
+      ? `tell application "Terminal"\n  activate\n  repeat with w in windows\n    repeat with t in tabs of w\n      if (custom title of t contains ${appleEsc(folder)}) or (name of w contains ${appleEsc(folder)}) then\n        set selected of t to true\n        set index of w to 1\n        return "found"\n      end if\n    end repeat\n  end repeat\n  return "not_found"\nend tell`
+      : 'tell application "Terminal" to activate\nreturn "found"';
   }
   return null;
 }
@@ -63,12 +64,16 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
         const script = focusTerminalScript(app, session.cwd);
         if (script) {
           try {
-            await run('osascript', ['-e', script], { timeout: 10000 });
-            return { ok: true, target: 'terminal', app };
-          } catch { /* fall back to open -a */ }
+            const out = await run('osascript', ['-e', script], { timeout: 10000 });
+            if (String((out && out.stdout) || '').trim() === 'found') {
+              return { ok: true, target: 'terminal', app };
+            }
+          } catch { /* fall back to open */ }
         }
       }
-      const [cmd, args] = plat.openApp(app);
+      const [cmd, args] = session.cwd && path.isAbsolute(session.cwd)
+        ? plat.openFolder(app, session.cwd)
+        : plat.openApp(app);
       await run(cmd, args, { timeout: 10000 });
       return { ok: true, target: 'app', app };
     },

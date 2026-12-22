@@ -62,7 +62,7 @@ function project(cwd, fallback) {
 }
 
 function clip(s, n = 180) {
-  s = String(s || '').replace(/\s+/g, ' ').trim();
+  s = String(s || '').replace(/<\/?scheduled-task\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 

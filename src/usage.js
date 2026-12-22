@@ -156,7 +156,7 @@ export function extractLastPrompt(text) {
       const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string' && !/^\s*<(system-reminder|command-|local-command|task-notification)/i.test(x.text));
       if (part) s = part.text;
     }
-    s = s.replace(/\s+/g, ' ').trim();
+    s = s.replace(/<\/?scheduled-task\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
     if (!s || /^<(system-reminder|command-|local-command|task-notification)/i.test(s)) return;
     prompt = s.length > 140 ? s.slice(0, 139) + '…' : s;
   });
