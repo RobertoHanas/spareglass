@@ -780,7 +780,7 @@
       (!counts.attention && !counts.working && list.length ? ' · ' + list.length + ' recent' : '') + scopeNote + '</span></div>';
     if (canAct()) {
       h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
-        '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
+        '<span class="knob"></span>Away mode</button></div>';
     }
     h += renderLostBanner(a);
     if (!list.length) {
@@ -887,7 +887,7 @@
       '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting' +
       (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
     h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
-      '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
+      '<span class="knob"></span>Away mode</button></div>';
     if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
     if (!sessions.length) {
       h += '<div class="muted">No agent activity in the last 12 hours.</div>';
