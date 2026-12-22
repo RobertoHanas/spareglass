@@ -33,13 +33,15 @@ export function seedDemoFleet(agents, { focusMode = false } = {}) {
     session_id: 's-web',
     cwd: '/Users/demo/code/marketing-site',
     hook_event_name: 'SubagentStart',
-    description: 'Audit mobile CSS',
+    agent_id: 'a-css',
+    agent_type: 'Explore',
   });
   agents.handleClaude({
     session_id: 's-web',
     cwd: '/Users/demo/code/marketing-site',
     hook_event_name: 'SubagentStart',
-    description: 'Check broken links',
+    agent_id: 'a-links',
+    agent_type: 'general-purpose',
   });
   agents.handleClaude({
     session_id: 's-web',

@@ -226,6 +226,17 @@ export class AgentHub {
     s.pending = null;
   }
 
+  // Whether a tool event may change the session. Parallel tool calls and
+  // subagents run on while a permission waits and must not cancel it.
+  _settlePending(s, evt, t) {
+    const p = s.pending;
+    if (!p) return true;
+    if ((p.agentId || null) !== (evt.agent_id || null)) return false;
+    if (this.waiting.has(p.id) && (evt.hook_event_name === 'PreToolUse' || p.tool !== t.tool || p.detail !== t.detail)) return false;
+    this.clearPending(s);
+    return true;
+  }
+
   alert(s, level, title, body) {
     const quiet = level === 'done' && this.settings().holdDuringFocus && this.isFocusing();
     this.events.alert({ kind: 'agent', level, quiet, title, body: clip(body, 140), sessionId: s.id });
@@ -238,7 +249,13 @@ export class AgentHub {
     });
     switch (evt.hook_event_name) {
       case 'SessionStart':
-        s.status = 'idle'; s.activity = null; s.message = 'Session started'; break;
+        // Compaction restarts the session mid-turn: an automatic one carries on.
+        if (evt.source === 'compact' && s.compactTrigger === 'auto') {
+          s.status = 'working'; s.activity = 'thinking'; s.message = 'Context compacted';
+        } else {
+          s.status = 'idle'; s.activity = null; s.message = 'Session started';
+        }
+        break;
       case 'UserPromptSubmit':
         this.clearPending(s);
         this._clearLeaveTimer(s.id);
@@ -253,10 +270,10 @@ export class AgentHub {
         break;
       case 'PreToolUse':
       case 'PostToolUse': {
-        this.clearPending(s);
+        const t = summarizeTool(evt.tool_name, evt.tool_input);
+        if (!this._settlePending(s, evt, t)) break;
         this._clearLeaveTimer(s.id);
         s.unseen = false;
-        const t = summarizeTool(evt.tool_name, evt.tool_input);
         s.status = 'working';
         s.tool = t.tool;
         s.activity = classifyActivity(evt.tool_name, evt.hook_event_name, t.detail) || 'thinking';
@@ -264,40 +281,41 @@ export class AgentHub {
         break;
       }
       case 'PostToolUseFailure': {
-        this.clearPending(s);
         const t = summarizeTool(evt.tool_name, evt.tool_input);
-        s.status = 'error';
-        s.activity = 'error';
-        s.message = clip(evt.error || evt.message || `${t.tool} failed: ${t.detail}`);
-        this.alert(s, 'attention', `${s.project} hit an error`, s.message);
+        if (!this._settlePending(s, evt, t)) break;
+        // A failed tool call is routine and the agent carries on: show it, no alarm.
+        if (evt.is_interrupt) {
+          s.status = 'idle'; s.activity = null; s.message = 'Interrupted';
+        } else {
+          s.status = 'error'; s.activity = 'error';
+          s.message = clip(`${t.tool} failed: ${evt.error || t.detail}`);
+        }
         break;
       }
       case 'PreCompact':
+        s.compactTrigger = evt.trigger || null;
         s.status = 'working';
         s.activity = 'compacting';
         s.message = 'Compacting context';
         break;
       case 'SubagentStart': {
-        const subId = evt.subagent_id || evt.agent_id || `sub-${(s.subagentList || []).length + 1}`;
-        const task = clip(evt.description || evt.task || evt.message || 'Subagent task', 100);
-        const type = clip(evt.agent_type || evt.type || 'subagent', 30);
+        const subId = evt.agent_id || `sub-${(s.subagentList || []).length + 1}`;
+        const type = clip(evt.agent_type || 'subagent', 30);
         s.subagentList = (s.subagentList || []).filter((x) => x.id !== subId);
-        s.subagentList.push({ id: subId, task, type, status: 'running', startedAt: this.now() });
+        s.subagentList.push({ id: subId, task: '', type, status: 'running', startedAt: this.now() });
         if (s.subagentList.length > 12) s.subagentList = s.subagentList.slice(-12);
         s.subagents = s.subagentList.filter((x) => x.status === 'running').length;
         s.status = 'working';
         s.activity = 'delegating';
-        s.message = task || `Running ${s.subagents} subagent${s.subagents === 1 ? '' : 's'}`;
+        s.message = `Running ${s.subagents} subagent${s.subagents === 1 ? '' : 's'}`;
         break;
       }
       case 'SubagentStop': {
         const list = s.subagentList || [];
-        const subId = evt.subagent_id || evt.agent_id;
-        const target = (subId && list.find((x) => x.id === subId && x.status === 'running')) ||
-          list.find((x) => x.status === 'running');
+        const target = list.find((x) => x.status === 'running' && (!evt.agent_id || x.id === evt.agent_id));
         if (target) target.status = 'done';
         s.subagents = list.filter((x) => x.status === 'running').length;
-        if (s.subagents > 0) {
+        if (target && s.subagents > 0) {
           s.status = 'working';
           s.activity = 'delegating';
         }
@@ -311,6 +329,11 @@ export class AgentHub {
         break;
       case 'Stop':
         this.clearPending(s);
+        // Stop lists what is still in flight, which covers a missed SubagentStop.
+        if (Array.isArray(evt.background_tasks) && !evt.background_tasks.some((x) => x && x.type === 'subagent')) {
+          for (const x of s.subagentList || []) x.status = 'done';
+          s.subagents = 0;
+        }
         if (s.subagents > 0) {
           // Background subagents keep parent working until the last one ends.
           s.status = 'working';
@@ -386,6 +409,7 @@ export class AgentHub {
     const req = {
       id: crypto.randomUUID(), kind: 'permission', tool: t.tool, detail: t.detail, remote,
       createdAt: this.now(), expiresAt: remote ? this.now() + cfg.approveWaitSec * 1000 : null,
+      agentId: evt.agent_id || null,
     };
     s.status = 'attention';
     s.activity = null;
@@ -617,7 +641,8 @@ export class AgentHub {
     if (s.pending || s.status === 'attention') {
       const e = new Error('session is waiting for an answer; resolve the prompt first'); e.status = 409; throw e;
     }
-    if (s.status === 'working') {
+    // A failed tool call leaves the turn running.
+    if (s.status === 'working' || s.status === 'error') {
       if (s.queuedPrompt) {
         const e = new Error('a prompt is already queued for this session'); e.status = 409; throw e;
       }

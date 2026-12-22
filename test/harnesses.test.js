@@ -77,15 +77,15 @@ test('Phase 3 routes: subagent list, interrupt, stop with confirm, focus clears 
   try {
     // Subagents detail list
     app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'UserPromptSubmit', prompt: 'build' });
-    app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'SubagentStart', subagent_id: 'sub1', agent_type: 'research', description: 'Scan CSS' });
+    app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'SubagentStart', agent_id: 'sub1', agent_type: 'research' });
     assert.equal(app.agents.get('claude:s1').subagentList.length, 1);
-    assert.equal(app.agents.get('claude:s1').subagentList[0].task, 'Scan CSS');
+    assert.equal(app.agents.get('claude:s1').subagentList[0].type, 'research');
 
     // Hide tile until state changes
     assert.equal((await fetch(base + '/api/agents/claude%3As1/hide', { method: 'POST', headers: h })).status, 200);
     assert.equal(app.agents.needsYou().some((s) => s.id === 'claude:s1'), false);
     // State change unhides automatically
-    app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'SubagentStop', subagent_id: 'sub1' });
+    app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'SubagentStop', agent_id: 'sub1' });
     app.agents.handleClaude({ session_id: 's1', cwd: '/repo/app', hook_event_name: 'Stop' });
     assert.equal(app.agents.needsYou().some((s) => s.id === 'claude:s1' && s.unseen), true);
 

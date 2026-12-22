@@ -48,6 +48,8 @@ Turn on **Away mode** on the Agents page. When Claude Code asks permission for a
 
 Only Claude Code exposes a permission hook, so Codex sessions show status only. This uses Claude Code's `PermissionRequest` hook. If your Claude Code version doesn't send it, requests still show up as "needs you" through the Notification hook, just without the buttons.
 
+`npm run install-hooks` subscribes to `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `SubagentStart`, `SubagentStop`, `Notification`, `Stop`, `SessionEnd` and `PermissionRequest`. Run it again after updating so new events are added. Questions Claude asks you are answered in the terminal.
+
 ### Options
 
 Every screen has an **Options** sheet (Agents page, or "Screen options" on the Mac page):

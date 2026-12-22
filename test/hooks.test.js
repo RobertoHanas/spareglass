@@ -73,3 +73,8 @@ test('the Codex hook runs the chained program with the payload', async () => {
   assert.equal(ok, true);
   assert.deepEqual(calls, [['/Apps/Other/client', ['turn-ended', '{"type":"agent-turn-complete"}'], true]]);
 });
+
+test('Claude settings subscribe to the events behind every UI state, and to no invented one', () => {
+  for (const ev of ['PreToolUse', 'PostToolUseFailure', 'PreCompact', 'SubagentStart', 'SubagentStop']) assert.ok(CLAUDE_EVENTS[ev], ev);
+  assert.equal(CLAUDE_EVENTS.QuestionRequest, undefined);
+});

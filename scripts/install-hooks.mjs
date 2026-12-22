@@ -16,7 +16,12 @@ const MARK = 'spareglass-hook.mjs';
 export const CLAUDE_EVENTS = {
   SessionStart: { timeout: 5 },
   UserPromptSubmit: { timeout: 5 },
+  PreToolUse: { timeout: 5, matcher: '*' },
   PostToolUse: { timeout: 5, matcher: '*' },
+  PostToolUseFailure: { timeout: 5, matcher: '*' },
+  PreCompact: { timeout: 5 },
+  SubagentStart: { timeout: 5 },
+  SubagentStop: { timeout: 5 },
   Notification: { timeout: 5 },
   Stop: { timeout: 5 },
   SessionEnd: { timeout: 5 },

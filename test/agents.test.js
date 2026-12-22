@@ -175,7 +175,7 @@ test('activity states, subagents keeping parent working, and error state', () =>
 
   const { h } = hub();
   h.handleClaude({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'run subagents' });
-  h.handleClaude({ ...base, hook_event_name: 'SubagentStart', description: 'audit' });
+  h.handleClaude({ ...base, hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' });
   h.handleClaude({ ...base, hook_event_name: 'Stop' });
   // Active subagent keeps parent working instead of done.
   assert.equal(h.get('claude:s1').status, 'working');
@@ -212,4 +212,42 @@ test('usage helpers compute context percent and last prompt, and demo fleet cove
   assert.ok(ny.some((s) => s.status === 'done' && s.unseen === true));
   assert.ok(ny.some((s) => s.status === 'error'));
   h.dismiss('claude:s-api');
+});
+
+test('hook events use the documented fields: subagents, tool failures, compaction', () => {
+  const { h } = hub();
+  const ev = (name, extra) => h.handleClaude({ ...base, hook_event_name: name, ...extra });
+  const s = () => h.get('claude:s1');
+  ev('UserPromptSubmit', { prompt: 'go' });
+  ev('SubagentStart', { agent_id: 'a1', agent_type: 'Explore' });
+  ev('SubagentStop', { agent_id: 'other' });
+  assert.equal(s().subagents, 1, 'an unknown agent_id stops nothing');
+  ev('Stop', { background_tasks: [] });
+  assert.equal(s().status, 'done', 'a missed SubagentStop is reconciled by Stop');
+  ev('UserPromptSubmit', { prompt: 'again' });
+  ev('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'Exit code 1' });
+  assert.deepEqual([s().status, s().activity, s().message], ['error', 'error', 'Bash failed: Exit code 1']);
+  assert.equal(h.preparePrompt('claude:s1', 'next').queued, true, 'the turn is still running');
+  ev('PreCompact', { trigger: 'auto' });
+  assert.equal(s().activity, 'compacting');
+  ev('SessionStart', { source: 'compact' });
+  assert.equal(s().status, 'working');
+  ev('PreCompact', { trigger: 'manual' });
+  ev('SessionStart', { source: 'compact' });
+  assert.equal(s().status, 'idle');
+});
+
+test('other tool calls do not cancel a waiting permission', async () => {
+  const { h } = hub({ away: true });
+  const ev = (name, extra) => h.handleClaude({ ...base, hook_event_name: name, ...extra });
+  const ask = { tool_name: 'Bash', tool_input: { command: 'rm -rf build' } };
+  const decision = h.permission({ ...base, hook_event_name: 'PermissionRequest', ...ask });
+  ev('PreToolUse', { tool_name: 'Read', tool_input: { file_path: 'a' } });
+  ev('PostToolUse', { tool_name: 'Read', tool_input: { file_path: 'a' } });
+  ev('PreToolUse', { agent_id: 'a1', ...ask });
+  assert.equal(h.get('claude:s1').status, 'attention');
+  assert.ok(h.get('claude:s1').pending);
+  ev('PostToolUse', ask);
+  assert.equal(await decision, null);
+  assert.equal(h.get('claude:s1').pending, null);
 });

@@ -12,7 +12,7 @@ You run Claude Code, Codex and Antigravity all day, ship apps, and watch analyti
 
 Spareglass runs a small server on your Mac, PC or Linux box and gives every spare screen a job:
 
-- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & task lists, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, answer questions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
+- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & task lists, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
 - **Know what they cost.** Tokens and estimated spend per tool and per model, today and over 7 days, read straight from the agents' local logs.
 - **Keep your numbers in view.** PostHog analytics and whole dashboards, Paddle or Stripe MRR and revenue, signups, Search Console, App Store installs and ratings, Sparkle update adoption.
 - **Catch what breaks a release.** Developer ID certificate and membership expiry, App Store review state, pending agreements, GitHub PRs waiting for you or failing checks.
@@ -115,7 +115,7 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
 | **GitHub** | Color-coded, clickable KPI tiles (**Open PRs**, **Review**, **Failing**), PR rows with repo pills and direct GitHub links, clickable repo chips to filter open PRs per repo in a detail sheet, and latest releases |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
-| **Agents** | Dedicated **Agents** section combining the Agent deck, Usage limits (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission/question answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
+| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
 | **This machine** | Battery, load, memory, quick actions, screen options |
 
@@ -169,7 +169,7 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 **Integrations are read-only, while agent control is explicitly scoped.** Spareglass reads PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and tickers without writing back to them. For agents:
 
 - you cannot comment on a PR, mark a GitHub notification read, or change anything in PostHog;
-- interactive agent controls (answering permissions/questions, `Esc` interrupt, confirmed stop, resume, jump to terminal) require `act` scope (TVs default to `view`-only) and are audit logged; prompting/queueing requires `admin` scope and never auto-answers a pending question;
+- interactive agent controls (answering permissions, `Esc` interrupt, confirmed stop, resume, jump to terminal) require `act` scope (TVs default to `view`-only) and are audit logged; prompting/queueing requires `admin` scope and never auto-answers a pending permission;
 - Antigravity, Cursor and Grok use read-only harness adapters (`501` on interrupt/stop/prompt);
 - `Esc`, stop and prompts type into a session only when exactly one iTerm tab (same folder path) or Terminal tab (title names the folder) matches; otherwise nothing is sent (`409`). They are not offered for Codex, Ghostty or Warp;
 - configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet writes `data/settings.json` (`src/store.js:31-40`) and paired screens/audit live in `data/screens.json`;

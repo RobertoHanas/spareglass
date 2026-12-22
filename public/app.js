@@ -823,7 +823,7 @@
     var h = '<details class="sub-list"><summary>' + list.length + (list.length === 1 ? ' subagent' : ' subagents') + '</summary><ul>';
     list.forEach(function (sub) {
       h += '<li class="sub-item ' + esc(sub.status) + '"><span class="sub-type">' + esc(sub.type) + '</span> ' +
-        esc(sub.task) + ' <span class="sub-st">' + esc(sub.status) + '</span></li>';
+        (sub.task ? esc(sub.task) + ' ' : '') + '<span class="sub-st">' + esc(sub.status) + '</span></li>';
     });
     return h + '</ul></details>';
   }
@@ -834,7 +834,7 @@
     if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
     if (supports(s, 'focus')) h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
     if (s.cwd) h += '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>';
-    if (s.status === 'working' || s.status === 'attention') {
+    if (s.status === 'working' || s.status === 'attention' || s.status === 'error') {
       if (supports(s, 'interrupt')) h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
       if (supports(s, 'stop')) h += '<button class="link stop-btn" data-agent-stop="' + esc(s.id) + '">' + (confirming ? 'Confirm stop?' : 'Stop') + '</button>';
     }
@@ -861,8 +861,9 @@
         (s.queuedPrompt.error ? '<div class="error">Not sent: ' + esc(s.queuedPrompt.error) + '</div>' : '');
     }
     if (!supports(s, 'prompt')) return '';
-    var btnLabel = s.status === 'working' ? 'Queue' : 'Send';
-    return '<div class="qreply"><input class="qinput" type="text" placeholder="' + (s.status === 'working' ? 'Queue next prompt…' : 'Send prompt…') + '" data-pinput="' + esc(s.id) + '" />' +
+    var busy = s.status === 'working' || s.status === 'error';
+    var btnLabel = busy ? 'Queue' : 'Send';
+    return '<div class="qreply"><input class="qinput" type="text" placeholder="' + (busy ? 'Queue next prompt…' : 'Send prompt…') + '" data-pinput="' + esc(s.id) + '" />' +
       '<button class="btn small" data-prompt-send="' + esc(s.id) + '">' + btnLabel + '</button></div>';
   }
   function renderPending(s, away) {

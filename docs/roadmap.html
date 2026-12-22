@@ -230,7 +230,7 @@
 
       { id: 'pairing-scopes', rank: 4, phase: 'next', done: true, title: 'Pairing scopes (view / act / admin) + audit log', desc: 'Replace single shared token & global Away switch; pair and name screens once, revoke anytime. TV = view, phone = act, browser = admin.', r: 9, i: 10, c: 8, e: 6, a: 10 },
       { id: 'surfaces', rank: 5, phase: 'next', done: true, title: 'Surface tuning (desk panel / TV board / browser admin)', desc: 'Dedicated landscape phone desk panel (ES2017), view-only big-type TV board, and full desktop browser admin.', r: 9, i: 8, c: 9, e: 7, a: 10 },
-      { id: 'answer-prompts', rank: 6, phase: 'next', done: true, title: 'Answer questions & permissions', desc: 'Exact options + free text on phone, prompt-id conflict check to refuse stale answers.', dep: 'Pairing scopes', r: 8, i: 10, c: 8, e: 6, a: 10 },
+      { id: 'answer-prompts', rank: 6, phase: 'next', done: true, title: 'Answer permissions', desc: 'Allow or deny from the phone, prompt-id conflict check to refuse stale answers. Questions are not wired: Claude Code has no QuestionRequest hook.', dep: 'Pairing scopes', r: 8, i: 10, c: 8, e: 6, a: 10 },
 
       { id: 'harness-contract', rank: 10, phase: 'soon', done: true, title: 'Harness adapter contract', desc: 'Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests.', r: 7, i: 8, c: 8, e: 6, a: 10 },
       { id: 'subagents-detail', rank: 11, phase: 'soon', done: true, title: 'Subagents detail list', desc: 'Expandable list of each subagent task/type and surfacing subagent questions (count badge & parent-stays-working done in Phase 1).', r: 7, i: 8, c: 8, e: 7, a: 8 },
