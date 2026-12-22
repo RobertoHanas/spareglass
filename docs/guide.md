@@ -241,6 +241,9 @@ Pure black, a few pixels of shift every 2 minutes against burn-in, 40% dimming f
 | `POST /api/agents/:id/decide` | `{requestId, behavior: "allow" \| "deny"}` |
 | `POST /api/agents/:id/open` | `{target: "app" \| "editor"}` |
 | `POST /api/agents/:id/dismiss` | |
+| `POST /api/agents/:id/interrupt`, `/stop`, `/resume` | stop needs `{confirm: true}` |
+| `POST /api/agents/:id/prompt`, `/prompt/cancel` | admin; `{prompt}` |
+| `POST /api/pair/claim` | `{code}` from a new screen (no token) |
 | `POST /api/focus/start`, `/api/focus/stop` | `{minutes}` |
 | `POST /api/client-error` | screens report display errors to `data/spareglass.log` |
 

@@ -12,7 +12,7 @@ You run Claude Code, Codex and Antigravity all day, ship apps, and watch analyti
 
 Spareglass runs a small server on your Mac, PC or Linux box and gives every spare screen a job:
 
-- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & task lists, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
+- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & lists by type, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
 - **Know what they cost.** Tokens and estimated spend per tool and per model, today and over 7 days, read straight from the agents' local logs.
 - **Keep your numbers in view.** PostHog analytics and whole dashboards, Paddle or Stripe MRR and revenue, signups, Search Console, App Store installs and ratings, Sparkle update adoption.
 - **Catch what breaks a release.** Developer ID certificate and membership expiry, App Store review state, pending agreements, GitHub PRs waiting for you or failing checks.
@@ -102,9 +102,7 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 
 | Page | What it does |
 |---|---|
-| **Agent deck** | Fixed-slot Optical Lens tile grid showing active, asking, error, finished-unseen, and recent log sessions (each Antigravity conversation individually). Each tile displays an animated glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
-| **Usage limits** | Rolling **5-hour** and **7-day** usage windows per tool (Claude Code, Codex, Antigravity) with live spend, token counts, reset countdowns, and configurable `usageLimits` caps |
-| **Websites** | At-a-glance pulse on **Now** combining PostHog live visitors, today vs yesterday deltas, and sparklines across your sites |
+| **Needs you** | Fixed-slot Optical Lens tile grid of working, asking, error, and finished-unseen sessions (5s grace on clear), with recent sessions from the logs in the free slots. Each tile displays an original glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
 | **Agent tokens** | Today, 7 days and a 14-day trend for Claude Code, Codex and Antigravity from their local logs, with a cost estimate per model; Cursor and Grok activity |
 | **Analytics** | PostHog per project: live visitors, today vs yesterday, trend, top pages, key events. Pick projects in Options |
 | **Dashboards** | Any PostHog dashboard (up to 4) labeled with its app/project badge. Tap any insight tile to open a detail sheet with full stats (total, latest, avg, peak, low), funnel step-to-step retention, full breakdowns/tables, and a direct **PostHog ↗** link |
@@ -134,8 +132,8 @@ Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Co
 
 - Runs on your own machine and your home network. No account, no cloud, no telemetry.
 - Agent usage comes from the agents' own log files on that machine. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
-- Every API call needs a token. Pair screens once with a 6-digit code to assign **per-screen scopes** (`view` for TVs, `act` for desk phones, `admin` for your desktop browser), revoke any screen, and review the audit log in Options. Paired screen tokens are stored SHA-256 hashed in `data/screens.json` and can bind to a device key (`X-Spareglass-Device-Key`).
-- Foreign browser `Origin` headers are rejected (`403`), and `adminLoopbackOnly` can restrict admin routes to loopback. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
+- Every API call needs a token, except the health check and claiming a pairing code (rate limited). Pair screens once with a 6-digit code to assign **per-screen scopes** (`view` for TVs, `act` for desk phones, `admin` for your desktop browser), revoke any screen, and review the audit log in Options. Paired screen tokens are stored SHA-256 hashed in `data/screens.json` and an API client can bind one to a device key (`X-Spareglass-Device-Key`; the web screens do not send one).
+- Foreign browser `Origin` headers are rejected (`403`; the Tizen/file app's `null` origin is allowed and still needs a token), and `adminLoopbackOnly` can restrict admin routes to loopback. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
 - Opt-in desktop notifications (off by default, needs-you only) and Tailscale for access away from home instead of opening a port.
 
 ## Limitations
@@ -150,11 +148,11 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 
 **What a screen can show.**
 
-- 4 PostHog dashboards, 12 tiles per dashboard (`src/posthog.js:239-248`), and 4 tiles on a page on a phone or 6 on the TV (`public/app.js:729`). Tiles past 12 are dropped without a hint.
-- An insight draws as a number, a trend line, a funnel, bars or a small table. Other PostHog chart types show "This chart type shows in PostHog only" (`public/app.js:265`), and a trend keeps 4 series and its last 30 points.
-- GitHub lists the first 3 PRs of each list (`public/app.js:392-396`) while the counters above them count every one.
-- Agents shows 8 sessions, 5 on the TV (`public/app.js:519`), and the log reader keeps the newest 16 (`src/usage.js:296`).
-- 10 alerts at a time (`src/app.js:226`).
+- 4 PostHog dashboards, 12 tiles per dashboard (`src/posthog.js:239-248`), and 4 tiles on a page on a phone or 6 on the TV (`public/app.js:1154`). Tiles past 12 are dropped without a hint.
+- An insight draws as a number, a trend line, a funnel, bars or a small table. Other PostHog chart types show "This chart type shows in PostHog only" (`public/app.js:328`), and a trend keeps 4 series and its last 30 points.
+- GitHub lists the first 3 PRs of each list (`public/app.js:457-461`) while the counters above them count every one.
+- Agents shows 8 sessions, 5 on the TV (`public/app.js:945`), and the log reader keeps the newest 16 (`src/usage.js:362`).
+- 10 alerts at a time (`src/app.js:306`).
 - Nothing on the board is a link. The server works out the URL of a dashboard, an insight and a PR, but the screens never render it, so you cannot open what you are looking at from the screen.
 
 **What it needs on the network.**
@@ -162,9 +160,9 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 - It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the machine.
 - The phone or TV has to be able to reach that machine: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
 - The printed links include a name (`<hostname>.local` on macOS, the machine name on Windows) next to the IP links. macOS advertises `.local`; older Android does not resolve it, so use the IP link there. Linux gets the IP links only.
-- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1349`, `1410`); a silent looping video is the fallback for keeping the screen on.
+- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1374`, `2013`); a silent looping video is the fallback for keeping the screen on.
 - The agent hooks post to `127.0.0.1`, so they only work on the machine running the server.
-- Static files are served without the token; `/api/` needs it (`src/app.js:350-358`). The token rides in the screen URL as `?t=` and is copied into the manifest's `start_url`, so it sits in browser history and in the home-screen install.
+- Static files are served without the token; `/api/` needs it (`src/app.js:562-564`). The token rides in the screen URL as `?t=`, is copied into the manifest's `start_url` and is kept in an `sg_t` cookie, so it sits in browser history, cookies and the home-screen install.
 - The machine has to be awake with the process running. When it sleeps, screens keep the last data and show "<name> offline" until it comes back.
 
 **Integrations are read-only, while agent control is explicitly scoped.** Spareglass reads PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and tickers without writing back to them. For agents:

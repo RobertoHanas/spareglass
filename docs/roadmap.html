@@ -221,7 +221,7 @@
     ];
 
     const ITEMS = [
-      { id: 'needs-you', rank: 1, phase: 'now', done: true, title: 'Needs-you page + stable grid slots', desc: 'Fixed server-assigned spots across phone, TV, and browser; shows only working, asking, error, and finished-unseen agents (5s grace on clear).', r: 10, i: 10, c: 9, e: 7, a: 10 },
+      { id: 'needs-you', rank: 1, phase: 'now', done: true, title: 'Needs-you page + stable grid slots', desc: 'Fixed server-assigned spots across phone, TV, and browser; shows working, asking, error, and finished-unseen agents (5s grace on clear), plus recent sessions from the logs in free slots.', r: 10, i: 10, c: 9, e: 7, a: 10 },
       { id: 'unseen', rank: 2, phase: 'now', done: true, title: 'Finished-unseen state', desc: 'Striped tile until focused, marked seen, or tasked; persists in data/agents.json across restarts.', r: 9, i: 8, c: 10, e: 10, a: 10 },
       { id: 'context-cost', rank: 3, phase: 'now', done: true, title: 'Context %, cost, turns & last prompt', desc: 'Filling progress bar (orange at 85%+), session tokens, estimated USD cost, turns, and truncated last prompt.', r: 9, i: 8, c: 9, e: 9, a: 10 },
       { id: 'activity', rank: 7, phase: 'now', done: true, title: 'Activity states', desc: 'Clear icon + text activity (thinking, reading, editing, running, searching, planning, delegating, compacting, error).', r: 9, i: 6, c: 9, e: 10, a: 10 },
@@ -232,15 +232,15 @@
       { id: 'surfaces', rank: 5, phase: 'next', done: true, title: 'Surface tuning (desk panel / TV board / browser admin)', desc: 'Dedicated landscape phone desk panel (ES2017), view-only big-type TV board, and full desktop browser admin.', r: 9, i: 8, c: 9, e: 7, a: 10 },
       { id: 'answer-prompts', rank: 6, phase: 'next', done: true, title: 'Answer permissions', desc: 'Allow or deny from the phone, prompt-id conflict check to refuse stale answers. Questions are not wired: Claude Code has no QuestionRequest hook.', dep: 'Pairing scopes', r: 8, i: 10, c: 8, e: 6, a: 10 },
 
-      { id: 'harness-contract', rank: 10, phase: 'soon', done: true, title: 'Harness adapter contract', desc: 'Pluggable interface per tool (list, state, transcript, screen text, send keys, focus terminal) with fake harness tests.', r: 7, i: 8, c: 8, e: 6, a: 10 },
-      { id: 'subagents-detail', rank: 11, phase: 'soon', done: true, title: 'Subagents detail list', desc: 'Expandable list of each subagent task/type and surfacing subagent questions (count badge & parent-stays-working done in Phase 1).', r: 7, i: 8, c: 8, e: 7, a: 8 },
+      { id: 'harness-contract', rank: 10, phase: 'soon', done: true, title: 'Harness adapter contract', desc: 'Pluggable interface per tool (capabilities, focus terminal, interrupt, stop, resume, send prompt) with fake harness tests.', r: 7, i: 8, c: 8, e: 6, a: 10 },
+      { id: 'subagents-detail', rank: 11, phase: 'soon', done: true, title: 'Subagents detail list', desc: 'Expandable list of each subagent type and status (count badge & parent-stays-working done in Phase 1).', r: 7, i: 8, c: 8, e: 7, a: 8 },
       { id: 'interrupt-stop', rank: 12, phase: 'soon', done: true, title: 'Interrupt (Esc) & Stop session', desc: 'Separate actions with stop confirmation, gated behind act scope and audit logged.', dep: 'Pairing scopes', r: 7, i: 8, c: 8, e: 7, a: 8 },
-      { id: 'jump-terminal', rank: 13, phase: 'soon', done: true, title: 'Jump to terminal / editor', desc: 'Focus the exact terminal tab (iTerm / Terminal first) and clear unseen.', r: 7, i: 6, c: 8, e: 8, a: 8 },
+      { id: 'jump-terminal', rank: 13, phase: 'soon', done: true, title: 'Jump to terminal / editor', desc: 'Focus the session terminal tab (iTerm by folder path, Terminal by title) and clear unseen.', r: 7, i: 6, c: 8, e: 8, a: 8 },
       { id: 'hide-tile', rank: 14, phase: 'soon', done: true, title: 'Hide agent tile', desc: 'Hide a tile until its state changes while the session keeps running.', r: 6, i: 4, c: 10, e: 10, a: 8 },
 
       { id: 'crash-restore', rank: 15, phase: 'later', done: true, title: 'Crash / reboot restore', desc: 'List lost agents after reboot and ask to resume Claude conversations in their original folder and slot.', r: 5, i: 8, c: 7, e: 6, a: 8 },
       { id: 'notifications', rank: 16, phase: 'later', done: true, title: 'Opt-in notifications', desc: 'Needs-you only by default (off until enabled); click opens agent card.', r: 6, i: 6, c: 8, e: 8, a: 6 },
-      { id: 'tls-identity', rank: 17, phase: 'later', done: true, title: 'TLS device identity', desc: 'Per-device cert/key where old browsers support it, loopback admin only, reject foreign Host/Origin.', r: 5, i: 8, c: 6, e: 4, a: 8 },
+      { id: 'tls-identity', rank: 17, phase: 'later', done: true, title: 'TLS and access hardening', desc: 'HTTPS through Tailscale Serve, optional loopback-only admin, foreign Origin rejected. No per-device certificates.', r: 5, i: 8, c: 6, e: 4, a: 8 },
       { id: 'prompt-queue', rank: 18, phase: 'later', done: true, title: 'Prompt & prompt queue', desc: 'Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions.', dep: 'Pairing scopes + audit', r: 5, i: 8, c: 6, e: 3, a: 6 },
 
       { id: 'local-mcp', rank: 19, phase: 'icebox', done: false, title: 'Local MCP endpoint for orchestrators', desc: 'Scoped hashed token, list/answer/prompt/interrupt with full audit.', r: 3, i: 8, c: 6, e: 4, a: 6 },
