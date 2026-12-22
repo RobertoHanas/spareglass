@@ -20,25 +20,77 @@ function appleEsc(s) {
   return '"' + String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
-// Build a macOS AppleScript that focuses a Terminal / iTerm tab matching a folder.
-// Returns "found" if an existing tab matched, or "not_found" so callers can open cwd.
-export function focusTerminalScript(app, cwd) {
-  const folder = cwd ? path.basename(String(cwd)) : '';
+// Build a macOS AppleScript that finds the Terminal / iTerm tab of a folder.
+// Without `input` it focuses the first match and returns "found", or "not_found"
+// so callers can open cwd. With `input` ({ key } or { text }) it types into the
+// matched tab only, and only when exactly one matches ("ambiguous" otherwise).
+export function focusTerminalScript(app, cwd, input = null) {
+  const dir = cwd ? String(cwd).replace(/(.)\/+$/, '$1') : '';
   const name = String(app || 'iTerm');
-  if (/iterm/i.test(name)) {
-    return folder
-      ? `tell application "iTerm"\n  activate\n  repeat with w in windows\n    repeat with t in tabs of w\n      set s to current session of t\n      set p to ""\n      try\n        set p to (variable named "path" of s)\n      end try\n      if (name of s contains ${appleEsc(folder)}) or (p contains ${appleEsc(folder)}) then\n        select t\n        select w\n        return "found"\n      end if\n    end repeat\n  end repeat\n  return "not_found"\nend tell`
-      : 'tell application "iTerm" to activate\nreturn "found"';
+  const iterm = /iterm/i.test(name);
+  if (!iterm && !/terminal/i.test(name)) return null;
+  const target = iterm ? 'iTerm' : 'Terminal';
+  if (!dir) return input ? null : `tell application "${target}" to activate\nreturn "found"`;
+  const pick = input
+    ? '  if (count of hits) > 1 then return "ambiguous"\n'
+    : '';
+  if (iterm) {
+    // iTerm exposes each session's path, so match the whole folder and write
+    // straight to that session, whatever window is in front.
+    let act = '    select t\n    select w\n    select s\n    activate\n';
+    if (input) {
+      const write = (what) => `    tell s to write text ${what} newline NO\n`;
+      act = input.key === 'escape' ? write('(character id 27)')
+        : input.key === 'ctrl-c' ? write('(character id 3)')
+          : write(appleEsc(input.text)) + '    delay 0.2\n' + write('(character id 13)');
+    }
+    return 'tell application "iTerm"\n  set hits to {}\n  repeat with w in windows\n    repeat with t in tabs of w\n'
+      + '      repeat with s in sessions of t\n        set p to ""\n        try\n          tell s to set p to (variable named "path")\n        end try\n'
+      + `        if p is ${appleEsc(dir)} then set end of hits to {w, t, s}\n      end repeat\n    end repeat\n  end repeat\n`
+      + '  if (count of hits) is 0 then return "not_found"\n' + pick
+      + '  set {w, t, s} to item 1 of hits\n' + act.replace(/^ {4}/gm, '  ') + '  return "found"\nend tell';
   }
-  if (/terminal/i.test(name)) {
-    return folder
-      ? `tell application "Terminal"\n  activate\n  repeat with w in windows\n    repeat with t in tabs of w\n      if (custom title of t contains ${appleEsc(folder)}) or (name of w contains ${appleEsc(folder)}) then\n        set selected of t to true\n        set index of w to 1\n        return "found"\n      end if\n    end repeat\n  end repeat\n  return "not_found"\nend tell`
-      : 'tell application "Terminal" to activate\nreturn "found"';
+  // Terminal has no path property: the title must name the folder exactly. The
+  // window name only describes its selected tab.
+  const folder = appleEsc(path.basename(dir));
+  let keys = '';
+  if (input) {
+    const press = input.key === 'escape' ? [keysScript('escape')]
+      : input.key === 'ctrl-c' ? [keysScript('c', ['control'])]
+        : [keysScript(input.text), 'delay 0.2', keysScript('return')];
+    keys = 'delay 0.3\ntell application "System Events" to set front to name of first application process whose frontmost is true\n'
+      + 'if front is not "Terminal" then return "not_found"\n' + press.join('\n') + '\n';
   }
-  return null;
+  return 'tell application "Terminal"\n  set hits to {}\n  repeat with w in windows\n    set i to 0\n    repeat with t in tabs of w\n      set i to i + 1\n'
+    + `      if (custom title of t is ${folder}) or ((selected of t) and ((name of w is ${folder}) or (name of w starts with (${folder} & " — ")))) then set end of hits to {id of w, i}\n`
+    + '    end repeat\n  end repeat\n  if (count of hits) is 0 then return "not_found"\n' + pick
+    + '  set {wid, i} to item 1 of hits\n  set selected of tab i of window id wid to true\n  set index of window id wid to 1\n  activate\nend tell\n'
+    + keys + 'return "found"';
 }
 
 function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
+  // Keystrokes need a terminal tab we can identify; the Codex app has none.
+  const canType = plat.supports('keys') && (!defaultApp || focusTerminalScript(defaultApp, '/x') !== null);
+
+  async function type(session, settings, verb, input) {
+    if (!plat.supports('keys')) throw httpError(501, `${name} ${verb} requires macOS System Events`);
+    const app = defaultApp || settings.agentApp || 'iTerm';
+    const cwd = session && session.cwd;
+    if (!cwd || !path.isAbsolute(cwd)) throw httpError(409, 'No folder is known for this session, so nothing was sent');
+    const script = focusTerminalScript(app, cwd, input);
+    if (!script) throw httpError(409, `Spareglass cannot pick a session's tab in ${app}, so nothing was sent`);
+    let out;
+    try {
+      const r = await run('osascript', ['-e', script], { timeout: 10000 });
+      out = String((r && r.stdout) || '').trim();
+    } catch (e) {
+      throw httpError(409, `Could not reach ${app}: ${String((e && e.message) || e).split('\n')[0].slice(0, 120)}`);
+    }
+    if (out === 'ambiguous') throw httpError(409, `More than one ${app} tab matches ${cwd}, so nothing was sent`);
+    if (out !== 'found') throw httpError(409, `No ${app} tab found for ${cwd}, so nothing was sent`);
+    return { ok: true, action: verb };
+  }
+
   return {
     id,
     name,
@@ -46,11 +98,11 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
     capabilities: {
       read: true,
       answer: true,
-      interrupt: plat.supports('keys'),
-      stop: plat.supports('keys'),
+      interrupt: canType,
+      stop: canType,
       focus: plat.supports('openApp') || plat.supports('openPath'),
       resume: id === 'claude',
-      prompt: plat.supports('keys'),
+      prompt: canType,
     },
     async focus(session, target, settings = {}) {
       if (target === 'editor') {
@@ -78,20 +130,10 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
       return { ok: true, target: 'app', app };
     },
     async interrupt(session, settings = {}) {
-      if (!plat.supports('keys')) throw httpError(501, `${name} interrupt requires macOS System Events`);
-      const app = defaultApp || settings.agentApp || 'iTerm';
-      const script = focusTerminalScript(app, session.cwd);
-      if (script) await run('osascript', ['-e', script], { timeout: 10000 }).catch(() => {});
-      await run('osascript', ['-e', keysScript('escape')], { timeout: 10000 });
-      return { ok: true, action: 'interrupt' };
+      return type(session, settings, 'interrupt', { key: 'escape' });
     },
     async stop(session, settings = {}) {
-      if (!plat.supports('keys')) throw httpError(501, `${name} stop requires macOS System Events`);
-      const app = defaultApp || settings.agentApp || 'iTerm';
-      const script = focusTerminalScript(app, session.cwd);
-      if (script) await run('osascript', ['-e', script], { timeout: 10000 }).catch(() => {});
-      await run('osascript', ['-e', keysScript('c', ['control'])], { timeout: 10000 });
-      return { ok: true, action: 'stop' };
+      return type(session, settings, 'stop', { key: 'ctrl-c' });
     },
     async resume(session) {
       if (id !== 'claude') throw httpError(501, `${name} resume is not supported`);
@@ -103,13 +145,9 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
       return { ok: true, action: 'resume', id: rawId };
     },
     async sendPrompt(session, text, settings = {}) {
-      if (!plat.supports('keys')) throw httpError(501, `${name} prompt requires macOS System Events`);
-      const app = defaultApp || settings.agentApp || 'iTerm';
-      const script = focusTerminalScript(app, session.cwd);
-      if (script) await run('osascript', ['-e', script], { timeout: 10000 }).catch(() => {});
-      await run('osascript', ['-e', keysScript(text)], { timeout: 10000 });
-      await run('osascript', ['-e', keysScript('return')], { timeout: 10000 });
-      return { ok: true, action: 'prompt' };
+      // One line: an embedded newline or control key would act on its own.
+      const line = String(text).replace(/[\u0000-\u001f\u007f]+/g, ' ');
+      return type(session, settings, 'prompt', { text: line });
     },
   };
 }

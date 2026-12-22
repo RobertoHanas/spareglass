@@ -38,6 +38,8 @@ What each screen shows:
 
 Each session has **Open** (brings your terminal forward, or Codex), **Editor** (opens the project folder in your editor) and **Dismiss**. **Open** is macOS-only (it needs `open -a`); on Windows and Linux **Editor** opens the folder in your default app and **Open** says why it cannot.
 
+`Esc`, **Stop** and prompts (macOS) type only into the session's own tab. iTerm is matched on the exact folder path; Terminal on a tab or window title that names the folder. If no tab or more than one matches, nothing is sent and the screen says why. They are not available for Codex, and are refused when the terminal is Ghostty or Warp.
+
 ### Away mode: approve from the screen
 
 Turn on **Away mode** on the Agents page. When Claude Code asks permission for a tool, the request shows on every screen with **Allow** and **Deny** and a countdown. If nobody answers within the wait time (30 to 115 s, set in Options), the request falls back to the normal terminal prompt. With Away mode off, the hook answers instantly and the terminal behaves exactly as before.

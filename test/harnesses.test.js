@@ -112,3 +112,67 @@ test('Phase 3 routes: subagent list, interrupt, stop with confirm, focus clears 
     await app.close();
   }
 });
+
+const MAC = createPlatform({ platform: 'darwin' });
+const SES = { id: 'claude:s1', source: 'claude', cwd: '/x/app' };
+function scripted(answer) {
+  const calls = [];
+  const reg = new HarnessRegistry({
+    plat: MAC,
+    run: async (cmd, args) => { calls.push(args[1]); if (answer instanceof Error) throw answer; return { stdout: answer + '\n' }; },
+  });
+  return { reg, calls };
+}
+
+test('nothing is typed unless the session tab was found: not found, ambiguous, or a failing script give 409', async () => {
+  for (const answer of ['not_found', 'ambiguous', new Error('boom')]) {
+    const { reg, calls } = scripted(answer);
+    for (const op of [() => reg.interrupt(SES, {}), () => reg.stop(SES, {}), () => reg.sendPrompt(SES, 'hi', {})]) {
+      await assert.rejects(op, (e) => e.status === 409);
+    }
+    assert.equal(calls.length, 3, 'one find-and-send script each, no separate keystrokes');
+  }
+});
+
+test('input goes to the matched tab: exact path in iTerm, exact title in Terminal', async () => {
+  const { reg, calls } = scripted('found');
+  await reg.sendPrompt(SES, 'run "tests"\nnow', {});
+  assert.match(calls[0], /if p is "\/x\/app" then/);
+  assert.doesNotMatch(calls[0], /contains|System Events/);
+  assert.match(calls[0], /tell s to write text "run \\"tests\\" now" newline NO/);
+  assert.match(calls[0], /\(count of hits\) > 1 then return "ambiguous"/);
+  await reg.interrupt(SES, { agentApp: 'Terminal' });
+  assert.doesNotMatch(calls[1], /contains/);
+  assert.ok(calls[1].indexOf('return "not_found"') < calls[1].indexOf('key code 53'));
+});
+
+test('sessions without a folder, unknown terminals and Codex are refused without running anything', async () => {
+  const { reg, calls } = scripted('found');
+  await assert.rejects(reg.stop({ source: 'claude', cwd: null }, {}), (e) => e.status === 409);
+  await assert.rejects(reg.stop(SES, { agentApp: 'Ghostty' }), (e) => e.status === 409);
+  await assert.rejects(reg.sendPrompt({ source: 'codex', cwd: '/x/y' }, 'hi', {}), (e) => e.status === 409);
+  assert.equal(calls.length, 0);
+  const codex = reg.list().find((h) => h.id === 'codex').capabilities;
+  assert.deepEqual([codex.interrupt, codex.stop, codex.prompt], [false, false, false]);
+});
+
+test('a refused send leaves the session and the audit log untouched', async () => {
+  const { reg } = scripted('not_found');
+  const app = createApp({ root: ROOT, token: 'admin-tok', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [] }, {
+    ikuna: null, agentStore: null, pairingStore: null, harnesses: reg, settingsStore: memSettings(),
+    tickers: { results: [], refresh: async () => [] }, posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => null, system: async () => ({}), run: async () => ({ stdout: '' }), log: () => {},
+  });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const post = (p, body) => fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', headers: { 'X-Spareglass-Token': 'admin-tok' }, body: JSON.stringify(body || {}) });
+  try {
+    app.agents.handleClaude({ session_id: 's1', cwd: '/x/app', hook_event_name: 'SessionStart' });
+    assert.equal((await post('/api/agents/claude%3As1/prompt', { prompt: 'rm old files' })).status, 409);
+    assert.equal((await post('/api/agents/claude%3As1/stop', { confirm: true })).status, 409);
+    assert.equal((await post('/api/agents/claude%3As1/interrupt')).status, 409);
+    assert.equal(app.agents.get('claude:s1').status, 'idle');
+    assert.deepEqual(app.pairing.auditLog(10), []);
+    app.agents.handleCodex({ type: 'agent-turn-complete', 'thread-id': 'c1', cwd: '/x/y' });
+    assert.equal((await post('/api/agents/codex%3Ac1/prompt', { prompt: 'hi' })).status, 409);
+  } finally { await app.close(); }
+});

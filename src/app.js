@@ -459,6 +459,8 @@ export function createApp(config, deps = {}) {
       const s = agents.get(id);
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
       const b = await readJson(req);
+      const h = harnesses.list().find((x) => x.id === s.source);
+      if (h && h.capabilities.prompt === false) throw Object.assign(new Error(`${h.name} does not accept prompts from Spareglass`), { status: 409 });
       const r = agents.preparePrompt(id, b.prompt || b.text);
       if (!r.queued) {
         await harnesses.sendPrompt(s, r.text, settings());

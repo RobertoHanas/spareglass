@@ -54,6 +54,13 @@
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
   function isAdmin() { return authScope() === 'admin'; }
+  // Controls a harness does not support are left out.
+  function supports(s, cap) {
+    var list = state.data && state.data.harnesses;
+    if (!list) return true;
+    var h = list.filter(function (x) { return x.id === s.source; })[0];
+    return !!(h && h.capabilities[cap] && !(cap === 'focus' && h.readOnly));
+  }
 
   // ---------- utilities ----------
   function parseQuery(s) {
@@ -825,11 +832,11 @@
     var confirming = state.stopConfirm && state.stopConfirm.id === s.id && state.stopConfirm.until > Date.now();
     var h = '<div class="aacts">';
     if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
-    h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
+    if (supports(s, 'focus')) h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
     if (s.cwd) h += '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>';
     if (s.status === 'working' || s.status === 'attention') {
-      h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
-      h += '<button class="link stop-btn" data-agent-stop="' + esc(s.id) + '">' + (confirming ? 'Confirm stop?' : 'Stop') + '</button>';
+      if (supports(s, 'interrupt')) h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
+      if (supports(s, 'stop')) h += '<button class="link stop-btn" data-agent-stop="' + esc(s.id) + '">' + (confirming ? 'Confirm stop?' : 'Stop') + '</button>';
     }
     h += '<button class="link" data-agent-hide="' + esc(s.id) + '">Hide</button>';
     h += '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
@@ -841,7 +848,7 @@
     var h = '<div class="lost-box"><div class="lost-head">Interrupted by restart (' + lost.length + ')</div>';
     lost.forEach(function (s) {
       h += '<div class="lost-row"><span>' + esc(s.project) + ' <span class="badge ' + esc(s.source) + '">' + esc(SRC_LABEL[s.source] || s.source) + '</span></span>' +
-        '<span><button class="link seen-btn" data-agent-resume="' + esc(s.id) + '">Resume</button>' +
+        '<span>' + (supports(s, 'resume') ? '<button class="link seen-btn" data-agent-resume="' + esc(s.id) + '">Resume</button>' : '') +
         '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></span></div>';
     });
     return h + '</div>';
@@ -852,6 +859,7 @@
       return '<div class="qbar"><span class="qtag">Queued: ' + esc(s.queuedPrompt.text) + '</span>' +
         '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>';
     }
+    if (!supports(s, 'prompt')) return '';
     var btnLabel = s.status === 'working' ? 'Queue' : 'Send';
     return '<div class="qreply"><input class="qinput" type="text" placeholder="' + (s.status === 'working' ? 'Queue next prompt…' : 'Send prompt…') + '" data-pinput="' + esc(s.id) + '" />' +
       '<button class="btn small" data-prompt-send="' + esc(s.id) + '">' + btnLabel + '</button></div>';
