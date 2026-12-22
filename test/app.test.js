@@ -214,7 +214,7 @@ test('macro buttons are runnable but not listed as Mac actions; focus buttons us
   const config = { root: ROOT, token: 'secret', refreshSeconds: 300, actions: [{ id: 'a1', label: 'A1', type: 'exec', cmd: 'true' }],
     macro: { pages: [{ name: 'Focus', buttons: [{ id: 'f25', label: 'Focus 25', type: 'focus', minutes: 25 }, { id: 'say', type: 'exec', cmd: 'say', args: ['hi'] }] }] } };
   const app = createApp(config, {
-    ikuna, settingsStore: memSettings(), tickers: { results: [], refresh: async () => [] }, run: async (c, a) => { ran.push([c, a]); return { stdout: '' }; },
+    ikuna, agentStore: null, pairingStore: null, settingsStore: memSettings(), tickers: { results: [], refresh: async () => [] }, run: async (c, a) => { ran.push([c, a]); return { stdout: '' }; },
     posthog: async () => ({ configured: false, projects: [] }), tokens: async () => null, system: async () => ({}), log: () => {},
   });
   const { port } = await app.listen(0, '127.0.0.1');
