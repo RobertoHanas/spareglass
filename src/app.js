@@ -180,6 +180,8 @@ export function createApp(config, deps = {}) {
     isFocusing: () => !!(ikuna && ikuna.isFocusing()),
   });
 
+  agents.latestTokens = () => state.tokens;
+
   // A queued prompt goes out when its turn ends: one attempt, then it stays
   // queued with the reason until someone cancels it.
   agents.onTurnDone = async (s, q) => {

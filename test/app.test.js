@@ -310,3 +310,20 @@ test('every screen gets the name, license and source link (AGPL section 13)', as
     assert.equal(d.about.license, 'AGPL-3.0-only');
   } finally { await app.close(); }
 });
+
+test('live agent updates keep the metrics from the logs', async () => {
+  const app = createApp({ root: ROOT, token: 'secret', refreshSeconds: 300, actions: [] }, {
+    ikuna: null, agentStore: null, pairingStore: null,
+    tickers: { results: [], refresh: async () => [] }, posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => ({ sessions: [{ id: 'claude:s1', source: 'claude', cwd: '/x/app', contextPct: 42, tokens: 1000 }] }),
+  });
+  try {
+    await app.refresh();
+    const sent = [];
+    app.events.send = (type, data) => sent.push([type, data]);
+    app.agents.handleClaude({ session_id: 's1', cwd: '/x/app', hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+    const [, data] = sent.filter(([type]) => type === 'agents').pop();
+    assert.equal(data.sessions[0].contextPct, 42);
+    assert.equal(data.needsYou[0].tokens, 1000);
+  } finally { app.events.close(); }
+});

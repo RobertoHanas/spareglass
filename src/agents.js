@@ -796,6 +796,7 @@ export class AgentHub {
   }
 
   broadcast() {
-    this.events.send('agents', this.payload());
+    // Same enrichment as the snapshot, or live updates would drop the metrics.
+    this.events.send('agents', this.payload(this.latestTokens && this.latestTokens()));
   }
 }
