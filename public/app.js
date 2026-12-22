@@ -11,7 +11,7 @@
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
     { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
-    { id: 'agents', name: 'Agents', keys: ['needs', 'costs', 'tokens'] },
+    { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
@@ -492,27 +492,13 @@
     h += '<div class="hero"><span class="big">' + money(t.today.cost, 'USD') + '</span><span class="unit">today</span>' +
       '<span class="unit">' + money(t.week.cost, 'USD') + ' · 7 days</span></div>';
     var keys = Object.keys(SOURCE_INFO).filter(function (k) { return (bw[k] && bw[k].total) || (bs[k] && bs[k].total); });
-    var b5 = t.bySource5h || {};
-    var caps = { claude: [20, 150], codex: [15, 100], antigravity: [20, 150] };
-    function inTime(ts) {
-      var ms = Math.max(0, ts - Date.now());
-      var m = Math.round(ms / 60000);
-      if (m < 60) return m + 'm';
-      return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
-    }
+    var maxW = Math.max.apply(null, keys.map(function (k) { return bw[k] ? bw[k].cost : 0; }).concat([0.0001]));
     h += '<div class="costrows">';
     keys.forEach(function (k) {
-      var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
-      var cap = caps[k] || [20, 150];
-      var pct5 = Math.min(100, Math.round(((d5.cost || 0) / cap[0]) * 100));
-      var pct7 = Math.min(100, Math.round(((w.cost || 0) / cap[1]) * 100));
-      var frees = d5.resetsAt && d5.resetsAt > Date.now() ? ' · frees ' + inTime(d5.resetsAt) : '';
-      var col = SOURCE_INFO[k].color;
-      h += '<div class="costrow"><div class="costname" style="color:' + col + '">' + SOURCE_INFO[k].name + '</div>' +
-        '<div class="costnums"><span><b>5h: ' + money(d5.cost, 'USD') + '</b> · ' + fmt(d5.total) + frees + '</span>' +
-        '<span><b>7d: ' + money(w.cost, 'USD') + '</b> · ' + fmt(w.total) + '</span></div>' +
-        '<div class="bar" style="width:' + Math.max(d5.total ? 3 : 1, pct5) + '%;background:' + (pct5 >= 85 ? '#ff9f43' : col) + '"></div>' +
-        '<div class="bar" style="width:' + Math.max(w.total ? 3 : 1, pct7) + '%;background:' + (pct7 >= 85 ? '#ff9f43' : col) + ';opacity:.45;margin-top:3px"></div></div>';
+      var d = bs[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
+      h += '<div class="costrow"><div class="costname" style="color:' + SOURCE_INFO[k].color + '">' + SOURCE_INFO[k].name + '</div>' +
+        '<div class="costnums"><span><b>' + money(d.cost, 'USD') + '</b> today · ' + fmt(d.total) + '</span><span><b>' + money(w.cost, 'USD') + '</b> 7d · ' + fmt(w.total) + '</span></div>' +
+        '<div class="bar" style="width:' + Math.max(1, w.cost / maxW * 100).toFixed(1) + '%;background:' + SOURCE_INFO[k].color + '"></div></div>';
     });
     h += '</div>';
     var models = (t.byModelWeek || []).slice(0, mode === 'tv' ? 6 : 4);
@@ -529,6 +515,46 @@
     h += '<div class="sh">' + (names.length ? names.map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1); }).join(' and ') + ' bill on their own dashboards; no token data locally.' :
       'Cursor and Grok bill on their own dashboards; no token data locally.') + ' Subscriptions are not per token, so these are API-equivalent values.</div>';
     return h + '</div>';
+  }
+
+  function inTime(ts) {
+    var ms = Math.max(0, ts - Date.now());
+    var m = Math.round(ms / 60000);
+    if (m < 60) return m + 'm';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  function renderLimits(t, limits) {
+    if (!t) return '<div class="card"><div class="label">Usage limits</div><div class="muted">No local agent logs yet.</div></div>';
+    var b5 = t.bySource5h || {}, bw = t.bySourceWeek || {};
+    var defaults = { claude: { h5: 20, d7: 150 }, codex: { h5: 15, d7: 100 }, antigravity: { h5: 20, d7: 150 } };
+    var cfg = limits || defaults;
+    var h = '<div class="card"><div class="label">Usage limits<span class="meta">5h &amp; 7d rolling · est.</span></div>';
+    h += '<div class="lim-list">';
+    ['claude', 'codex', 'antigravity'].forEach(function (k) {
+      var info = SOURCE_INFO[k];
+      var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
+      var cap = cfg[k] || defaults[k];
+      var c5 = Number(cap && cap.h5) || defaults[k].h5;
+      var c7 = Number(cap && cap.d7) || defaults[k].d7;
+      var p5 = Math.min(100, Math.round(((d5.cost || 0) / c5) * 100));
+      var p7 = Math.min(100, Math.round(((w.cost || 0) / c7) * 100));
+      var col5 = p5 >= 95 ? 'var(--bad)' : (p5 >= 80 ? '#ff9f43' : info.color);
+      var col7 = p7 >= 95 ? 'var(--bad)' : (p7 >= 80 ? '#ff9f43' : info.color);
+      var frees = d5.resetsAt && d5.resetsAt > Date.now() ? 'frees ' + inTime(d5.resetsAt) : 'quiet';
+      h += '<div class="lim-card">' +
+        '<div class="lim-head"><span style="color:' + info.color + '">' + info.name + '</span><span class="lim-reset">' + frees + '</span></div>' +
+        '<div class="lim-row"><span class="lim-lbl">5h</span>' +
+          '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(d5.total ? 3 : 0, p5) + '%;background:' + col5 + '"></div></div>' +
+          '<span class="lim-pct" style="color:' + col5 + '">' + p5 + '%</span></div>' +
+        '<div class="lim-sub">' + money(d5.cost, 'USD') + ' / ' + money(c5, 'USD') + ' · ' + fmt(d5.total) + ' tok</div>' +
+        '<div class="lim-row"><span class="lim-lbl">7d</span>' +
+          '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(w.total ? 3 : 0, p7) + '%;background:' + col7 + ';opacity:.75"></div></div>' +
+          '<span class="lim-pct">' + p7 + '%</span></div>' +
+        '<div class="lim-sub">' + money(w.cost, 'USD') + ' / ' + money(c7, 'USD') + ' · ' + fmt(w.total) + ' tok</div>' +
+      '</div>';
+    });
+    h += '</div><div class="sh">API-equivalent estimates from local logs. Customize caps under <code>usageLimits</code> in <code>config.json</code>.</div></div>';
+    return h;
   }
 
   // ---------- page: agents + needs-you ----------
@@ -1097,6 +1123,7 @@
     }
     add('tokens', null, renderTokens(d.tokens, d.errors));
     add('costs', null, renderCosts(d.tokens));
+    add('limits', null, renderLimits(d.tokens, d.usageLimits));
     var ph = d.posthog;
     if (ph && ph.configured && ph.projects.length) {
       add('sites', null, renderSitesSummary(ph));
@@ -1317,7 +1344,7 @@
     h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
     var ig = d.integrations || {};
     var phOn = !!(d.posthog && d.posthog.configured);
-    var groups = [['needs', 'Needs you'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
+    var groups = [['needs', 'Agent deck'], ['limits', 'Limits (5h/7d)'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
     if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
     if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
     if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
@@ -1468,7 +1495,7 @@
   function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
-    var all = ['needs', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
     var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);

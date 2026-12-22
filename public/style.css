@@ -608,6 +608,19 @@ body.tv .lens-src { font-size: 12px; }
 body.tv .site-top { font-size: 18px; }
 body.tv .site-sub { font-size: 14px; }
 
-/* 5h & 7d rolling limit bars */
-.win-sub { font-size: 11px; color: var(--faint); margin-top: 4px; }
-.bar-track.thin { height: 4px; }
+/* 5h & 7d rolling limit card */
+.lim-list { display: flex; flex-direction: column; margin-top: 8px; flex: 1 1 auto; }
+.lim-card { border-top: 1px solid var(--line); padding: 10px 0 6px; }
+.lim-card:first-child { border-top: 0; padding-top: 2px; }
+.lim-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+.lim-reset { font-size: 11px; color: var(--faint); font-weight: 400; }
+.lim-row { display: flex; align-items: center; margin-top: 4px; }
+.lim-lbl { width: 24px; font-size: 11px; color: var(--dim); flex: 0 0 auto; }
+.lim-track { flex: 1 1 auto; height: 7px; border-radius: 4px; background: #161b22; overflow: hidden; margin: 0 8px; }
+.lim-fill { height: 100%; border-radius: 4px; }
+.lim-pct { width: 38px; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.lim-sub { font-size: 11px; color: var(--faint); margin: 2px 0 4px 32px; font-variant-numeric: tabular-nums; }
+body.tv .lim-head { font-size: 18px; }
+body.tv .lim-lbl, body.tv .lim-pct { font-size: 14px; }
+body.tv .lim-sub, body.tv .lim-reset { font-size: 13px; }
+body.tv .lim-track { height: 9px; }

@@ -246,6 +246,7 @@ export function createApp(config, deps = {}) {
       auth: auth ? { id: auth.id, name: auth.name, scope: auth.scope } : { id: 'master', name: 'Host token', scope: 'admin' },
       posthog: state.posthog,
       tokens: state.tokens,
+      usageLimits: config.usageLimits || null,
       errors: state.errors,
       system,
       platform: plat.report(),

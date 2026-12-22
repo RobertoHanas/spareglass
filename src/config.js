@@ -33,6 +33,12 @@ export function parseEnv(text) {
 
 // USD per million tokens. These are editable estimates: override in config.json.
 // First rule whose `match` is contained in the model id (lowercase) wins.
+export const DEFAULT_USAGE_LIMITS = {
+  claude: { h5: 20, d7: 150 },
+  codex: { h5: 15, d7: 100 },
+  antigravity: { h5: 20, d7: 150 },
+};
+
 export const DEFAULT_PRICING = [
   { match: 'opus', input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
   { match: 'sonnet', input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 },
@@ -179,6 +185,7 @@ export function loadConfig({ root = ROOT, env = process.env, platform = process.
     antigravity: { enabled: true, dirs: ['~/.gemini/antigravity/brain', '~/.gemini/antigravity-cli/brain'] },
     activity: { cursor: '~/.cursor/projects', grok: '~/.grok/agent-host-daemon/projects' },
     pricing: DEFAULT_PRICING,
+    usageLimits: DEFAULT_USAGE_LIMITS,
     actions: mac ? DEFAULT_ACTIONS : PORTABLE_ACTIONS,
     macro: mac ? DEFAULT_MACRO : (family === 'win32' ? WINDOWS_MACRO : PORTABLE_MACRO),
     tickers: [],
