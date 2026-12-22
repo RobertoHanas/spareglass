@@ -128,3 +128,101 @@ test('server enforces view / act / admin scopes and prompt-id conflict check on 
     await app.close();
   }
 });
+
+test('pairing claim failures are rate limited and invalidate live codes', () => {
+  let t = 2_000_000;
+  const pm = new PairingManager({ masterToken: 'host-secret', now: () => t });
+  const code = pm.createPairingCode({ name: 'Wall TV', scope: 'admin', ttlSec: 300 });
+  const wrong = code.code === '000000' ? '000001' : '000000';
+  for (let i = 0; i < 10; i++) {
+    assert.throws(
+      () => pm.claimPairingCode(wrong, { remoteAddress: '192.168.1.50' }),
+      (e) => e.status === 400,
+    );
+  }
+  // Blocked address gets 429 even with the real code, and the code is dead
+  // for everyone, so guessing cannot continue against a live code.
+  assert.throws(
+    () => pm.claimPairingCode(code.code, { remoteAddress: '192.168.1.50' }),
+    (e) => e.status === 429,
+  );
+  assert.throws(
+    () => pm.claimPairingCode(code.code, { remoteAddress: '192.168.1.51' }),
+    (e) => e.status === 400,
+  );
+  // After the cooldown a fresh code claims normally again.
+  t += 5 * 60 * 1000 + 1;
+  const fresh = pm.createPairingCode({ name: 'Wall TV', scope: 'view', ttlSec: 300 });
+  assert.equal(pm.claimPairingCode(fresh.code, { remoteAddress: '192.168.1.50' }).screen.scope, 'view');
+});
+
+test('no wildcard CORS: foreign origin gets no allow header, same origin is echoed', async () => {
+  const config = { root: ROOT, token: 'admin-tok', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [] };
+  const app = createApp(config, {
+    ikuna: null,
+    agentStore: null,
+    pairingStore: null,
+    settingsStore: memSettings({ away: true }),
+    tickers: { results: [], refresh: async () => [] },
+    posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => null,
+    system: async () => ({ host: 'box' }),
+    run: async () => ({ stdout: '' }),
+    log: () => {},
+  });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const foreign = await fetch(base + '/api/health', { headers: { Origin: 'https://evil.example' } });
+    assert.equal(foreign.status, 403);
+    assert.equal(foreign.headers.get('access-control-allow-origin'), null);
+    const same = await fetch(base + '/api/health', { headers: { Origin: base } });
+    assert.equal(same.status, 200);
+    assert.equal(same.headers.get('access-control-allow-origin'), base);
+    const none = await fetch(base + '/api/health');
+    assert.equal(none.headers.get('access-control-allow-origin'), null);
+  } finally {
+    await app.close();
+  }
+});
+
+test('claim failures are capped over all addresses and the failure map stays bounded', () => {
+  let t = 2_000_000;
+  const pm = new PairingManager({ masterToken: 'host-secret', now: () => t });
+  const code = pm.createPairingCode({ scope: 'view' });
+  const wrong = code.code === '000000' ? '000001' : '000000';
+  for (let i = 0; i < 30; i++) {
+    assert.throws(() => pm.claimPairingCode(wrong, { remoteAddress: `10.0.0.${i}` }), (e) => e.status === 400);
+  }
+  assert.throws(() => pm.claimPairingCode(code.code, { remoteAddress: '10.0.1.1' }), (e) => e.status === 429);
+  assert.equal(pm.codes.size, 0);
+  for (let i = 0; i < 1000; i++) {
+    t += 11_000;
+    assert.throws(() => pm.claimPairingCode(wrong, { remoteAddress: `10.1.${i >> 8}.${i & 255}` }));
+  }
+  assert.ok(pm.claimFailures.size <= 256);
+});
+
+test('the Tizen/file app (Origin null) gets CORS headers on /api, including preflight', async () => {
+  const config = { root: ROOT, token: 'admin-tok', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [] };
+  const app = createApp(config, {
+    ikuna: null, agentStore: null, pairingStore: null, settingsStore: memSettings({ away: true }),
+    tickers: { results: [], refresh: async () => [] }, posthog: async () => ({ configured: false, projects: [] }),
+    tokens: async () => null, system: async () => ({ host: 'box' }), run: async () => ({ stdout: '' }), log: () => {},
+  });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const pre = await fetch(base + '/api/data', { method: 'OPTIONS', headers: { Origin: 'null' } });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get('access-control-allow-origin'), 'null');
+    assert.match(pre.headers.get('access-control-allow-headers'), /X-Spareglass-Token/);
+    const data = await fetch(base + '/api/data', { headers: { Origin: 'null', 'X-Spareglass-Token': 'admin-tok' } });
+    assert.equal(data.status, 200);
+    assert.equal(data.headers.get('access-control-allow-origin'), 'null');
+    const page = await fetch(base + '/', { headers: { Origin: 'null' } });
+    assert.equal(page.headers.get('access-control-allow-origin'), null);
+  } finally {
+    await app.close();
+  }
+});

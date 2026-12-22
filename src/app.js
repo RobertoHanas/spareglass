@@ -499,9 +499,18 @@ export function createApp(config, deps = {}) {
   ];
 
   async function handle(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'X-Spareglass-Token, X-Spareglass-Device-Key, Content-Type');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    // No wildcard CORS: the dashboard is same-origin, so only echo an Origin
+    // that isAllowedOrigin accepts (same host). Foreign origins get no CORS
+    // headers at all, and /api also rejects them below.
+    // "null" is the Tizen/file app talking to the server on another host; it is
+    // echoed on /api only and still needs a token.
+    const origin = req.headers.origin;
+    if (origin && req.url.startsWith('/api/') && isAllowedOrigin(origin, req.headers.host)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'X-Spareglass-Token, X-Spareglass-Device-Key, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
     const url = new URL(req.url, 'http://localhost');
@@ -521,7 +530,7 @@ export function createApp(config, deps = {}) {
     if (p === '/api/pair/claim' && req.method === 'POST') {
       try {
         const b = await readJson(req);
-        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey }));
+        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey, remoteAddress: req.socket && req.socket.remoteAddress }));
       } catch (e) { return send(res, e.status || 400, { error: e.message }); }
     }
 

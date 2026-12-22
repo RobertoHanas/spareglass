@@ -204,7 +204,9 @@ Pure black, a few pixels of shift every 2 minutes against burn-in, 40% dimming f
 
 ## Security
 - Listens on your LAN; `SPAREGLASS_HOST=127.0.0.1` keeps it local.
-- Every `/api/` route except `/api/health` needs the token (timing-safe compare). Delete `data/token` and restart to rotate it.
+- Every `/api/` route except `/api/health` and `/api/pair/claim` needs a token (timing-safe compare). Delete `data/token` and restart to rotate the host token.
+- Failed pairing claims are capped per address and over all addresses; hitting a cap cancels the live codes and pauses pairing for 5 minutes.
+- Browsers on other origins are rejected. The Tizen/file app (Origin `null`) is allowed on `/api/` and still needs a token.
 - Actions and macro buttons are defined only in config and run with `execFile` (no shell). Screens send an id, never a command.
 - Away mode lets any screen with the token approve agent tool calls. Keep the token to your own devices, and leave Away mode off when you don't need it.
 - Plain HTTP on your home network. Don't expose the port to the internet; use Tailscale for remote access.

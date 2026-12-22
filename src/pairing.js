@@ -6,6 +6,16 @@ import crypto from 'node:crypto';
 export const SCOPE_RANK = { view: 0, act: 1, admin: 2 };
 const VALID_SCOPES = new Set(Object.keys(SCOPE_RANK));
 const MAX_AUDIT = 200;
+// Pairing codes are only 6 digits, so failed claims must be capped. After
+// MAX_CLAIM_FAILURES failures from one address inside the window, that
+// address is blocked for the cooldown and every live code is invalidated:
+// guessing must never get anywhere near the 900,000-code space.
+export const MAX_CLAIM_FAILURES = 10;
+export const CLAIM_FAILURE_WINDOW_MS = 5 * 60 * 1000;
+export const CLAIM_BLOCK_MS = 5 * 60 * 1000;
+// The same cap over all addresses together, so many cannot guess in parallel.
+export const MAX_GLOBAL_CLAIM_FAILURES = 30;
+export const MAX_TRACKED_ADDRESSES = 256;
 
 export function scopeAllows(actual, required) {
   const a = SCOPE_RANK[actual];
@@ -54,6 +64,8 @@ export class PairingManager {
     this.masterToken = String(masterToken || '');
     this.now = now;
     this.codes = new Map(); // code -> { code, name, scope, expiresAt }
+    this.claimFailures = new Map(); // remoteAddress -> { count, firstAt, blockedUntil }
+    this.allFailures = { count: 0, firstAt: 0, blockedUntil: 0 };
     const saved = (store && store.get()) || {};
     this.screens = Array.isArray(saved.screens) ? saved.screens.slice() : [];
     this.audit = Array.isArray(saved.audit) ? saved.audit.slice(0, MAX_AUDIT) : [];
@@ -94,13 +106,44 @@ export class PairingManager {
     return { ...entry };
   }
 
-  claimPairingCode(code, { name, deviceKey = '' } = {}) {
+  // Drop stale records and the oldest ones past the limit.
+  _trackFailure(who, rec, now) {
+    this.claimFailures.delete(who);
+    for (const [k, v] of this.claimFailures) {
+      if (v.blockedUntil <= now && now - v.firstAt > CLAIM_FAILURE_WINDOW_MS) this.claimFailures.delete(k);
+    }
+    while (this.claimFailures.size >= MAX_TRACKED_ADDRESSES) this.claimFailures.delete(this.claimFailures.keys().next().value);
+    this.claimFailures.set(who, rec);
+  }
+
+  claimPairingCode(code, { name, deviceKey = '', remoteAddress = '' } = {}) {
+    const now = this.now();
+    const who = String(remoteAddress || 'unknown');
+    const fails = this.claimFailures.get(who);
+    if (this.allFailures.blockedUntil > now || (fails && fails.blockedUntil > now)) {
+      throw httpError(429, 'Too many failed pairing attempts. Wait a few minutes and create a new code.');
+    }
     const clean = String(code || '').replace(/\s+/g, '');
     const entry = this.codes.get(clean);
-    if (!entry || entry.expiresAt <= this.now()) {
+    if (!entry || entry.expiresAt <= now) {
       this.codes.delete(clean);
+      const rec = fails && now - fails.firstAt <= CLAIM_FAILURE_WINDOW_MS
+        ? fails
+        : { count: 0, firstAt: now, blockedUntil: 0 };
+      rec.count += 1;
+      if (rec.count >= MAX_CLAIM_FAILURES) {
+        rec.blockedUntil = now + CLAIM_BLOCK_MS;
+        this.codes.clear();
+      }
+      this._trackFailure(who, rec, now);
+      if (now - this.allFailures.firstAt > CLAIM_FAILURE_WINDOW_MS) this.allFailures = { count: 0, firstAt: now, blockedUntil: 0 };
+      if (++this.allFailures.count >= MAX_GLOBAL_CLAIM_FAILURES) {
+        this.allFailures = { count: 0, firstAt: 0, blockedUntil: now + CLAIM_BLOCK_MS };
+        this.codes.clear();
+      }
       throw httpError(400, 'Pairing code is invalid or expired');
     }
+    this.claimFailures.delete(who);
     this.codes.delete(clean);
     const token = 'spg_' + crypto.randomBytes(24).toString('hex');
     const cleanDev = String(deviceKey || '').trim();
