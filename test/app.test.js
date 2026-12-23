@@ -297,6 +297,21 @@ test('installed apps start signed in: the page puts the token in the manifest li
   } finally { await app.close(); }
 });
 
+test('a paired screen token also starts signed in, until the screen is revoked', async () => {
+  const { app, base } = await boot();
+  try {
+    const { code } = app.pairing.createPairingCode({ scope: 'view' });
+    const { token, screen } = app.pairing.claimPairingCode(code);
+    const r1 = await fetch(base + '/?t=' + token);
+    assert.match(await r1.text(), new RegExp(`manifest\\.webmanifest\\?t=${token}"`));
+    assert.match(r1.headers.get('set-cookie'), new RegExp(`^sg_t=${token};`));
+    app.pairing.revokeScreen(screen.id);
+    const r2 = await fetch(base + '/', { headers: { Cookie: 'sg_t=' + token } });
+    assert.match(await r2.text(), /href="manifest\.webmanifest"/);
+    assert.equal(r2.headers.get('set-cookie'), null);
+  } finally { await app.close(); }
+});
+
 test('every screen gets the name, license and source link (AGPL section 13)', async () => {
   const { aboutInfo } = await import('../src/app.js');
   const a = aboutInfo(ROOT);

@@ -15,7 +15,7 @@ The maker stated on Hacker News that it is closed source for now, and the
 public GitHub presence is releases only with no licence found when checked
 2026-12-21. Learn the product and marketing patterns, reimplement in
 Spareglass own code, copy no code, theme art, names, icons or text.
-Spareglass stays MIT, free, no account, no cloud, no telemetry.
+Spareglass stays AGPL, free, no account, no cloud, no telemetry.
 
 ## What dustyPad proves
 
@@ -68,7 +68,7 @@ that leads with agents when the drawer device is the universal entry.
 5. Theme packs as skins, free core paid toys only if monetised later.
    Two free looks, more looks as optional supporter pack, custom colours
    and photo page. Themes never gate agent safety, pairing, scopes or
-   core macro actions. If Spareglass stays free and MIT, themes are
+   core macro actions. If Spareglass stays free and AGPL, themes are
    community skins and video material, not a paywall. P2, M, low.
    Own art only, no dustyPad theme names or designs.
 
@@ -90,7 +90,7 @@ that leads with agents when the drawer device is the universal entry.
 | Glance widgets beside buttons | Clock, weather opt in, now playing, timer Pomodoro, system stats, agent needs you count. Ambient, not notifications | P2 | M | Low, weather is only online call and must be opt in |
 | Icons and own images | Built in icon set with clear licence, emoji, app icons, own image per button. No copied icon pack | P2 | M | Low, licence check |
 | Theme packs | Two free own themes, community or supporter skins, custom colour and photo page, per screen theme | P2 | M | Low |
-| Free core, paid toys | Only if Roberto chooses monetisation: core agents safety pairing macro free forever, paid once themes packs widgets, 1 hour trial, no subscription, no account. Default proposal is stay free MIT | P3 | M | Medium, licence and trust |
+| Free core, paid toys | Only if Roberto chooses monetisation: core agents safety pairing macro free forever, paid once themes packs widgets, 1 hour trial, no subscription, no account. Default proposal is stay free AGPL | P3 | M | Medium, licence and trust |
 | Press kit and send to someone | One page facts, screenshots, demo link, ready to paste one sentence, share prompt aimed at drawer device owners | P1 | S | Low |
 | Comparison page | Spareglass vs Stream Deck vs dustyPad honestly: agents and numbers and TV vs pure macropad polish and themes. No disparagement, dated | P2 | S | Low |
 

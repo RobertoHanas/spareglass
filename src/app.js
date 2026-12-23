@@ -323,8 +323,8 @@ export function createApp(config, deps = {}) {
     try { html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
     const fromQuery = params.get('t');
     const fromCookie = readCookie(req.headers.cookie, 'sg_t');
-    const token = fromQuery && safeEqual(fromQuery, config.token) ? fromQuery
-      : fromCookie && safeEqual(fromCookie, config.token) ? fromCookie : null;
+    // Host token or a paired screen's own token; a revoked one gets nothing.
+    const token = [fromQuery, fromCookie].find((t) => t && pairing.authenticate(t)) || null;
     const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
     if (token) {
       const q = new URLSearchParams({ t: token });

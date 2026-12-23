@@ -102,7 +102,8 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 
 | Page | What it does |
 |---|---|
-| **Needs you** | Fixed-slot Optical Lens tile grid of working, asking, error, and finished-unseen sessions (5s grace on clear), with recent sessions from the logs in the free slots. Each tile displays an original glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
+| **Agent deck** | Fixed-slot Optical Lens tile grid showing active, asking, error, finished-unseen, and recent log sessions (each Antigravity conversation individually). Each tile displays an animated glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
+| **Websites** | At-a-glance pulse on **Now** combining PostHog live visitors, today vs yesterday deltas, and sparklines across your sites |
 | **Agent tokens** | Today, 7 days and a 14-day trend for Claude Code, Codex and Antigravity from their local logs, with a cost estimate per model; Cursor and Grok activity |
 | **Analytics** | PostHog per project: live visitors, today vs yesterday, trend, top pages, key events. Pick projects in Options |
 | **Dashboards** | Any PostHog dashboard (up to 4) labeled with its app/project badge. Tap any insight tile to open a detail sheet with full stats (total, latest, avg, peak, low), funnel step-to-step retention, full breakdowns/tables, and a direct **PostHog ↗** link |
@@ -111,10 +112,10 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Search Console** | Per property: clicks and impressions over 7 and 28 days, change vs the previous week, average position, daily clicks, top queries |
 | **Apps** | App Store Connect installs and updates (7 days), rating, live version; Sparkle feeds (version, build, publish date); update adoption from PostHog |
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
-| **GitHub** | Open PRs per repo, PRs waiting for your review, PRs with failing checks, latest release per repo |
+| **GitHub** | Color-coded, clickable KPI tiles (**Open PRs**, **Review**, **Failing**), PR rows with repo pills and direct GitHub links, clickable repo chips to filter open PRs per repo in a detail sheet, and latest releases |
 | **Budget** | Estimated API cost per tool over 5 hours and 7 days against caps you set yourself (`budgets` in `config.json`). These are not your provider's usage limits |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
-| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal jump, crash restore, and admin prompt queue |
+| **Agents** | Dedicated **Agents** section combining the Agent deck, Budget (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
 | **This machine** | Battery, load, memory, quick actions, screen options |
 
