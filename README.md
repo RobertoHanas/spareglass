@@ -2,7 +2,7 @@
 
 <h1 align="center">Spareglass</h1>
 
-<p align="center">Turn the old phones and TVs in your drawer into always-on screens for your Mac:<br>your AI agents, your numbers, and a remote control, at a glance from across the room.</p>
+<p align="center">Turn the old phones and TVs in your drawer into always-on screens for your computer:<br>your AI agents, your numbers, and a remote control, at a glance from across the room.</p>
 
 <p align="center"><img src="docs/screenshots/phone-agents.png" width="720" alt="Spareglass on a phone in landscape: agent sessions, with a permission request you can allow or deny"></p>
 
@@ -10,13 +10,13 @@
 
 You run Claude Code, Codex and Antigravity all day, ship apps, and watch analytics and revenue. All of that lives in terminals and browser tabs that are hidden behind whatever you're working on. Meanwhile there's an iPhone in a drawer, an Android from 2018, and a TV on the wall.
 
-Spareglass runs a small server on your Mac and gives every spare screen a job:
+Spareglass runs a small server on your Mac, PC or Linux box and gives every spare screen a job:
 
-- **See your agents.** Every Claude Code, Codex, Antigravity, Cursor and Grok session, what it's doing, and which one needs you. Approve or deny a Claude Code permission request from the phone on your desk.
+- **See and control your agents.** A fixed-slot **Needs you** Optical Lens tile grid for Claude Code, Codex, Antigravity, Cursor and Grok: live activity glyphs (`thinking`, `editing`, `running`, `searching`, `compacting`, `delegating`, `error`), perimeter context % ring (orange at 85%+), subagent counts & task lists, striped **finished-unseen** tiles that survive restarts, crash-restore prompts, and scoped remote controls (allow/deny permissions, answer questions, `Esc` interrupt, confirmed stop, jump to terminal, and admin prompt queue).
 - **Know what they cost.** Tokens and estimated spend per tool and per model, today and over 7 days, read straight from the agents' local logs.
 - **Keep your numbers in view.** PostHog analytics and whole dashboards, Paddle or Stripe MRR and revenue, signups, Search Console, App Store installs and ratings, Sparkle update adoption.
 - **Catch what breaks a release.** Developer ID certificate and membership expiry, App Store review state, pending agreements, GitHub PRs waiting for you or failing checks.
-- **Control the Mac.** A macro pad with pages of big buttons: media, apps, keystrokes, Shortcuts, webhooks.
+- **Control the computer.** A macro pad with pages of big buttons: media, apps, keystrokes, Shortcuts, webhooks. Keystrokes, Shortcuts and opening an app by name are macOS-only; webhooks, links and your own commands work everywhere.
 
 ## Screenshots
 
@@ -37,7 +37,7 @@ Open http://localhost:8787/?t=demo (add `&mode=tv` for the TV layout). The demo 
 
 ## Set it up for real
 
-Needs Node 18 or newer. Mac-side features (macro pad, keychain, login agent) need macOS.
+Needs Node 18 or newer. It runs on macOS, Windows and Linux; the screens are just browsers, so nothing changes there.
 
 ```bash
 cp .env.example .env                 # your API keys, all optional
@@ -46,11 +46,53 @@ npm test
 npm run install-agent                # starts at login, restarts on crash, prints the links for your screens
 ```
 
-Or double-click **Start Spareglass.command**. Then open the printed link on each screen:
+Then open the printed link on each screen:
 
 - **iPhone:** open it in Safari, Share > Add to Home Screen, and launch it from the icon for full screen.
-- **Android:** open the IP-address link in Chrome. For a real installable app, double-click **Enable HTTPS.command** and use the `https://` link (needs Tailscale).
-- **Samsung TV:** open the link with `&mode=tv` in the TV's browser, or build the small Tizen app with `npm run tizen`.
+- **Android:** open the IP-address link in Chrome. For a real installable app, run `npm run https` and use the `https://` link (needs Tailscale).
+- **Samsung & Smart TVs:** Smart TV browsers (Tizen, WebOS, Bravia, Apple TV, etc.) are auto-detected — just open the printed `http://<LAN-IP>:8787` link and it opens in TV mode automatically (you can still force `&mode=tv` or build the Tizen app with `npm run tizen`).
+
+### macOS
+
+Double-click **Start Spareglass.command**, or run `npm run start`. `npm run install-agent` installs a LaunchAgent so it starts at login. Logs go to `data/spareglass.log`.
+
+### Windows
+
+Double-click **Start Spareglass.cmd** (it starts the server in a minimised window and prints the links), or in PowerShell:
+
+```powershell
+npm start                            # foreground, Ctrl+C to stop
+npm run install-agent                # a Task Scheduler entry that starts it at logon
+npm run uninstall-agent              # removes that entry
+```
+
+Logs go to `data\spareglass.log`. Opening it from a phone works over the network name or the printed IP link; allow Node through Windows Firewall for the private network the first time it asks.
+
+### Linux
+
+```bash
+bash ./start-spareglass.sh            # background, prints the links
+npm run install-agent                # a systemd user unit (spareglass.service)
+npm run uninstall-agent              # removes it
+```
+
+The unit starts with your session and restarts on a crash. `journalctl --user -u spareglass -f` shows the log. To keep it running when you log out: `sudo loginctl enable-linger $USER`. No systemd? `bash ./start-spareglass.sh` writes `data/spareglass.log`.
+
+### What works where
+
+The data pages (agents, tokens, costs, analytics, dashboards, business, apps, GitHub, Sparkle) are plain Node and work the same everywhere. The Mac-control parts degrade to a marked button instead of failing:
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Dashboard, agents, costs, analytics, tickers | yes | yes | yes |
+| Macro pad: webhooks, links, `exec` commands | yes | yes | yes |
+| Macro pad: keystrokes, Shortcuts, open an app by name | yes | no | no |
+| Agent Watcher hooks (Claude Code, Codex) | yes | yes | yes |
+| Battery and load on the host page | yes | battery only | yes |
+| Developer ID certificate from the keychain | yes | certificate file only | certificate file only |
+| Start at login | LaunchAgent | Task Scheduler | systemd user unit |
+
+A button this machine cannot run still shows on the pad, greyed out with the reason ("macOS only", "not installed here"), so a port never looks like a bug. On Windows and Linux, `integrations.apple.developerIdCert.pem` can point at a certificate file to fill in the Release page without a keychain.
 
 To see agent status live and approve requests from a screen, run `npm run install-hooks` (or double-click **Install Agent Hooks.command**). It adds Spareglass's hooks to Claude Code and Codex, backs up both settings files first, and `npm run uninstall-hooks` removes them again.
 
@@ -60,21 +102,24 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 
 | Page | What it does |
 |---|---|
+| **Agent deck** | Fixed-slot Optical Lens tile grid showing active, asking, error, finished-unseen, and recent log sessions (each Antigravity conversation individually). Each tile displays an animated glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
+| **Usage limits** | Rolling **5-hour** and **7-day** usage windows per tool (Claude Code, Codex, Antigravity) with live spend, token counts, reset countdowns, and configurable `usageLimits` caps |
+| **Websites** | At-a-glance pulse on **Now** combining PostHog live visitors, today vs yesterday deltas, and sparklines across your sites |
 | **Agent tokens** | Today, 7 days and a 14-day trend for Claude Code, Codex and Antigravity from their local logs, with a cost estimate per model; Cursor and Grok activity |
 | **Analytics** | PostHog per project: live visitors, today vs yesterday, trend, top pages, key events. Pick projects in Options |
-| **Dashboards** | Any PostHog dashboard (up to 4) as tiles: numbers, trend lines, funnels, breakdowns, SQL tables |
+| **Dashboards** | Any PostHog dashboard (up to 4) labeled with its app/project badge. Tap any insight tile to open a detail sheet with full stats (total, latest, avg, peak, low), funnel step-to-step retention, full breakdowns/tables, and a direct **PostHog ↗** link |
 | **Business** | Tickers for Paddle or Stripe MRR, revenue, signups, diagnostics, replies, anything with a number. They alert when a value goes up |
 | **Focus** | Live Ikuna focus state, Focus Shield countdown, deep work vs goal, context switches, today's timeline. Takes over the whole screen while you're in deep work |
 | **Search Console** | Per property: clicks and impressions over 7 and 28 days, change vs the previous week, average position, daily clicks, top queries |
 | **Apps** | App Store Connect installs and updates (7 days), rating, live version; Sparkle feeds (version, build, publish date); update adoption from PostHog |
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
-| **GitHub** | Open PRs per repo, PRs waiting for your review, PRs with failing checks, latest release per repo |
+| **GitHub** | Color-coded, clickable KPI tiles (**Open PRs**, **Review**, **Failing**), PR rows with repo pills and direct GitHub links, clickable repo chips to filter open PRs per repo in a detail sheet, and latest releases |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
-| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, read from their logs. With the hooks installed, Claude Code and Codex sessions also show working / needs you / done live, and **Away mode** lets you allow or deny permission requests from the screen |
+| **Agents** | Dedicated **Agents** section combining the Agent deck, Usage limits (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission/question answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
-| **Mac** | Battery, load, memory, quick actions, screen options |
+| **This machine** | Battery, load, memory, quick actions, screen options |
 
-Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones rotate through them; the TV shows one section at a time as cards. Every page has an Options button for keeping the screen on, full screen, sounds and which pages that screen shows.
+Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Control**). Phones rotate through them; TVs auto-detect and show one section at a time as cards. Options lets you toggle **Dim at night**, adjust the **15%–100% luminosity slider**, keep the screen awake, go full screen, manage sounds, and pick which active pages that screen shows (unactivated integrations stay hidden).
 
 ## Built for old screens
 
@@ -86,18 +131,64 @@ Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones r
 
 ## Privacy and security
 
-- Runs on your Mac and your home network. No account, no cloud, no telemetry.
-- Agent usage comes from the agents' own log files on your Mac. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
-- Every API call needs a random access token. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
-- For access away from home, use Tailscale instead of opening a port.
+- Runs on your own machine and your home network. No account, no cloud, no telemetry.
+- Agent usage comes from the agents' own log files on that machine. Analytics and business data come from the APIs you configure, with your own keys in `.env`.
+- Every API call needs a token. Pair screens once with a 6-digit code to assign **per-screen scopes** (`view` for TVs, `act` for desk phones, `admin` for your desktop browser), revoke any screen, and review the audit log in Options. Paired screen tokens are stored SHA-256 hashed in `data/screens.json` and can bind to a device key (`X-Spareglass-Device-Key`).
+- Foreign browser `Origin` headers are rejected (`403`), and `adminLoopbackOnly` can restrict admin routes to loopback. Macro buttons are defined only in your config and run without a shell; screens send a button id, never a command.
+- Opt-in desktop notifications (off by default, needs-you only) and Tailscale for access away from home instead of opening a port.
+
+## Limitations
+
+What Spareglass does not do, and what it needs around it. Each item below is checked against the code in this repo.
+
+**Some of the controls are macOS only.** The server and every data page run on macOS, Windows and Linux (the "What works where" table above has the matrix). What a port cannot have is the Mac itself, and those pieces say so on the screen instead of failing:
+
+- keystrokes (`osascript`), Shortcuts (`shortcuts run`) and opening an app by name (`open -a`) exist only on macOS: `src/platform.js` answers 501 elsewhere and the button shows greyed out with "macOS only" under it. **Open** on a session is one of those; **Editor** opens the folder in the default app instead.
+- the Developer ID certificate comes from the keychain (`security find-certificate`) on macOS only; elsewhere set `integrations.apple.developerIdCert.pem` to a certificate file, or the row stays unread and says why.
+- the Focus page needs the Ikuna macOS app (`src/ikuna.js`), so it stays off elsewhere.
+
+**What a screen can show.**
+
+- 4 PostHog dashboards, 12 tiles per dashboard (`src/posthog.js:239-248`), and 4 tiles on a page on a phone or 6 on the TV (`public/app.js:729`). Tiles past 12 are dropped without a hint.
+- An insight draws as a number, a trend line, a funnel, bars or a small table. Other PostHog chart types show "This chart type shows in PostHog only" (`public/app.js:265`), and a trend keeps 4 series and its last 30 points.
+- GitHub lists the first 3 PRs of each list (`public/app.js:392-396`) while the counters above them count every one.
+- Agents shows 8 sessions, 5 on the TV (`public/app.js:519`), and the log reader keeps the newest 16 (`src/usage.js:296`).
+- 10 alerts at a time (`src/app.js:226`).
+- Nothing on the board is a link. The server works out the URL of a dashboard, an insight and a PR, but the screens never render it, so you cannot open what you are looking at from the screen.
+
+**What it needs on the network.**
+
+- It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the machine.
+- The phone or TV has to be able to reach that machine: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
+- The printed links include a name (`<hostname>.local` on macOS, the machine name on Windows) next to the IP links. macOS advertises `.local`; older Android does not resolve it, so use the IP link there. Linux gets the IP links only.
+- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1349`, `1410`); a silent looping video is the fallback for keeping the screen on.
+- The agent hooks post to `127.0.0.1`, so they only work on the machine running the server.
+- Static files are served without the token; `/api/` needs it (`src/app.js:350-358`). The token rides in the screen URL as `?t=` and is copied into the manifest's `start_url`, so it sits in browser history and in the home-screen install.
+- The machine has to be awake with the process running. When it sleeps, screens keep the last data and show "<name> offline" until it comes back.
+
+**Integrations are read-only, while agent control is explicitly scoped.** Spareglass reads PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and tickers without writing back to them. For agents:
+
+- you cannot comment on a PR, mark a GitHub notification read, or change anything in PostHog;
+- interactive agent controls (answering permissions/questions, `Esc` interrupt, confirmed stop, resume, jump to terminal) require `act` scope (TVs default to `view`-only) and are audit logged; prompting/queueing requires `admin` scope and never auto-answers a pending question;
+- Antigravity, Cursor and Grok use read-only harness adapters (`501` on interrupt/stop/prompt);
+- configuration lives in `config.json` and `.env` on the machine running it, so a change means editing the file and restarting; the Options sheet writes `data/settings.json` (`src/store.js:31-40`) and paired screens/audit live in `data/screens.json`;
+- agent slots, finished-unseen state, and interrupted (`lost`) sessions persist in `data/agents.json` across restarts (never auto-resumed); live alerts stay in memory.
+
+**The numbers are estimates.**
+
+- Token counts come from the agents' own logs, so a tool that writes no log shows nothing, and Cursor and Grok write no token counts at all, only activity (`src/usage.js:121-127`).
+- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js`), not your bill, and a model with no matching price rule counts as $0 in the total.
+- "Today" on the token and cost pages starts at the host's local midnight (`src/usage.js:20-25`); "today" on the PostHog pages follows the project's timezone in PostHog (`src/posthog.js:29-34`). On a Mac far from the project's timezone those are different days.
 
 ## Documentation
 
-The [guide](docs/guide.md) covers everything in detail: Agent Watcher and Away mode, PostHog projects and dashboards, the macro pad, ticker types, ops integrations, each screen type, the API and the code layout.
+- [Guide](docs/guide.md) — Agent Watcher and Away mode, PostHog projects and dashboards, the macro pad, ticker types, ops integrations, each screen type, the API, and code layout.
+- [Roadmap](ROADMAP.md) ([interactive HTML tracker](docs/roadmap.html)) — RICE + strategic alignment ranked backlog, phased plan, and non-goals.
+- [Ontology](docs/ontology.md) — entities, relations, and local-only rules (reading map for humans and AI agents).
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `npm test` before sending a change. Code in `public/` must stay ES2017 (`npx acorn --ecma2017 public/app.js` checks it), because it has to run on old TV and phone browsers.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running from a checkout, the house rules, and what a good change looks like. Run `npm test` before sending a change. Code in `public/` must stay ES2017 (`npx acorn --ecma2017 public/app.js` checks it), because it has to run on old TV and phone browsers.
 
 ## License
 

@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expandHome } from './config.js';
+import { createPlatform } from './platform.js';
 import { dayKey } from './usage.js';
 import { hogql, sqlString } from './posthog.js';
 
@@ -259,7 +260,8 @@ export function parsePemCerts(pemText) {
   }).filter(Boolean);
 }
 
-export async function collectRelease(cfg, { run = execFileP, now = Date.now(), appStore = null }) {
+export async function collectRelease(cfg, { run = execFileP, now = Date.now(), appStore = null, platform = process.platform } = {}) {
+  const plat = typeof platform === 'string' ? createPlatform({ platform, run }) : platform;
   const certCfg = cfg.developerIdCert || {};
   const search = certCfg.search || 'Developer ID Application';
   const item = (name, read, expected, source, extra = {}) => {
@@ -275,13 +277,17 @@ export async function collectRelease(cfg, { run = execFileP, now = Date.now(), a
 
   let cert;
   try {
-    const { stdout } = await run('security', ['find-certificate', '-a', '-c', search, '-p'], { timeout: 10000, maxBuffer: 4 << 20 });
-    const certs = parsePemCerts(stdout).filter((c) => Date.parse(c.validTo) > now - 365 * DAY).sort((a, b) => Date.parse(b.validTo) - Date.parse(a.validTo));
+    const read = await plat.certificatePem(search, { pemPath: certCfg.pem ? expandHome(certCfg.pem) : null });
+    const certs = parsePemCerts(read.pem).filter((c) => Date.parse(c.validTo) > now - 365 * DAY).sort((a, b) => Date.parse(b.validTo) - Date.parse(a.validTo));
+    const where = read.source === 'Keychain' ? 'the keychain' : read.source.toLowerCase();
     cert = certs.length
-      ? item('Developer ID certificate', certs[0].validTo, certCfg.expected, 'Keychain', { subject: certs[0].subject, others: certs.length - 1 })
-      : item('Developer ID certificate', null, certCfg.expected, 'Keychain', { note: `No "${search}" certificate in the keychain` });
+      ? item('Developer ID certificate', certs[0].validTo, certCfg.expected, read.source, { subject: certs[0].subject, others: certs.length - 1 })
+      : item('Developer ID certificate', null, certCfg.expected, read.source, { note: `No "${search}" certificate in ${where}` });
   } catch (e) {
-    cert = item('Developer ID certificate', null, certCfg.expected, 'Keychain', { note: 'Keychain could not be read' });
+    const note = e && e.code === 'unsupported-platform'
+      ? 'The keychain is only read on macOS. Set integrations.apple.developerIdCert.pem to a certificate file to read one on this platform.'
+      : 'Keychain could not be read';
+    cert = item('Developer ID certificate', null, certCfg.expected, 'Keychain', { note });
   }
 
   const mem = cfg.membership || {};
@@ -334,6 +340,7 @@ export async function collectGithub(cfg, { env, fetchImpl = fetch }) {
     user,
     openTotal: open.length,
     openByRepo: Object.entries(byRepo).map(([repo, count]) => ({ repo, count })).sort((a, b) => b.count - a.count),
+    openPrs: open.map(pr),
     reviewRequests: review.map(pr),
     failing: failing.map(pr),
     releases,
@@ -427,8 +434,8 @@ const NEEDS = {
 const EVERY = { searchConsole: 30, appStore: 30, release: 30, github: 5, sparkle: 15 }; // minutes
 
 export class IntegrationService {
-  constructor({ cfg = {}, env = process.env, events, posthogCfg = null, resolveProject = null, fetchImpl = fetch, run = execFileP, now = () => Date.now(), collectors = {} }) {
-    Object.assign(this, { cfg, env, events, posthogCfg, resolveProject, fetchImpl, now });
+  constructor({ cfg = {}, env = process.env, events, posthogCfg = null, resolveProject = null, fetchImpl = fetch, run = execFileP, now = () => Date.now(), platform = process.platform, collectors = {} }) {
+    Object.assign(this, { cfg, env, events, posthogCfg, resolveProject, fetchImpl, now, platform });
     this.exec = run;
     this.state = {};
     this.lastRun = {};
@@ -438,7 +445,7 @@ export class IntegrationService {
       appStore: () => collectAppStore(cfg.appStore, { env, fetchImpl, now: now() }),
       github: () => collectGithub(cfg.github, { env, fetchImpl }),
       sparkle: () => collectSparkle(cfg.sparkle, { fetchImpl, posthogCfg, resolveProject }),
-      release: () => collectRelease(cfg.apple || {}, { run: this.exec, now: now(), appStore: this.state.appStore && this.state.appStore.data }),
+      release: () => collectRelease(cfg.apple || {}, { run: this.exec, now: now(), appStore: this.state.appStore && this.state.appStore.data, platform: this.platform }),
       ...collectors,
     };
   }

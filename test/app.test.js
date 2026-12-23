@@ -22,12 +22,14 @@ async function boot(overrides = {}, configOver = {}) {
   const config = { root: ROOT, token: 'secret', refreshSeconds: 300, port: 0, host: '127.0.0.1', actions: [], macro: { pages: [] }, ...configOver };
   const app = createApp(config, {
     ikuna: null,
+    agentStore: null,
+    pairingStore: null,
     settingsStore: memSettings(),
     tickers: { results: [{ id: 't', value: 1 }], refresh: async () => [] },
     posthog: async () => ({ configured: true, projects: [] }),
     tokens: async () => ({ today: { total: 7 } }),
     system: async () => ({ host: 'mac' }),
-    actions: createActions([{ id: 'beep', label: 'Beep', type: 'exec', cmd: 'say', args: ['hi'] }], {
+    actions: createActions([{ id: 'beep', label: 'Beep', type: 'exec', cmd: 'node', args: ['hi'] }], {
       run: async (cmd, args) => { ran.push([cmd, args]); }, cooldownMs: 0,
     }),
     log: () => {},
@@ -68,7 +70,7 @@ test('actions run only when whitelisted and via POST', async () => {
   try {
     const h = { 'X-Spareglass-Token': 'secret' };
     assert.equal((await fetch(base + '/api/action/beep', { method: 'POST', headers: h })).status, 200);
-    assert.deepEqual(ran, [['say', ['hi']]]);
+    assert.deepEqual(ran, [['node', ['hi']]]);
     assert.equal((await fetch(base + '/api/action/rm-rf', { method: 'POST', headers: h })).status, 404);
     assert.equal((await fetch(base + '/api/action/beep', { headers: h })).status, 404);
     assert.equal((await fetch(base + '/api/action/beep', { method: 'POST' })).status, 401);
@@ -89,7 +91,7 @@ test('static files are served and traversal is blocked', async () => {
 
 test('action cooldown and resolution', async () => {
   let t = 1000;
-  const a = createActions([{ id: 'x', type: 'shortcut', value: 'Focus' }], { run: async () => {}, now: () => t, cooldownMs: 1500 });
+  const a = createActions([{ id: 'x', type: 'exec', cmd: 'true' }], { run: async () => {}, now: () => t, cooldownMs: 1500 });
   await a.run('x');
   await assert.rejects(a.run('x'), (e) => e.status === 429);
   t += 2000;

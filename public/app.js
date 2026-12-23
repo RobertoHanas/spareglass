@@ -10,14 +10,17 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['focus', 'agents', 'tokens', 'costs'] },
+    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
+    { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
-    { id: 'business', name: 'Business', keys: ['business'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
   ];
   var SECTION_OF = {};
-  SECTIONS.forEach(function (sec, i) { sec.keys.forEach(function (k) { SECTION_OF[k] = i; }); });
+  var KEY_ORDER = {};
+  SECTIONS.forEach(function (sec, i) {
+    sec.keys.forEach(function (k, ki) { SECTION_OF[k] = i; KEY_ORDER[k] = ki; });
+  });
 
   var qs = parseQuery(location.search);
   var store = safeStorage();
@@ -37,15 +40,20 @@
   if (qs.server) store.set('spareglass.server', qs.server);
   if (qs.mode) store.set('spareglass.mode', qs.mode);
   if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
-  var mode = qs.mode || store.get('spareglass.mode') || '';
+  var isSmartTv = /Tizen|SMART-TV|Web0S|BRAVIA|AppleTV|CrKey|HbbTV/i.test(navigator.userAgent || '');
+  var mode = qs.mode || store.get('spareglass.mode') || (isSmartTv ? 'tv' : '');
 
   var prefs = loadPrefs();
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
+    screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
+  function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
+  function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
+  function isAdmin() { return authScope() === 'admin'; }
 
   // ---------- utilities ----------
   function parseQuery(s) {
@@ -76,9 +84,19 @@
     };
   }
   function loadPrefs() {
-    var d = { keepAwake: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true };
-    try { var p = JSON.parse(store.get('spareglass.prefs') || '{}'); for (var k in p) if (k in d) d[k] = !!p[k]; } catch (e) { /* defaults */ }
+    var d = { keepAwake: true, nightDim: true, brightness: 100, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
+    try {
+      var p = JSON.parse(store.get('spareglass.prefs') || '{}');
+      for (var k in p) if (k in d) d[k] = (k === 'brightness') ? (Number(p[k]) || 100) : !!p[k];
+    } catch (e) { /* defaults */ }
     return d;
+  }
+  function applyLuminosity() {
+    var h = new Date().getHours();
+    var isNight = prefs.nightDim && (h >= NIGHT_FROM || h < NIGHT_TO);
+    document.body.classList.toggle('night', isNight);
+    var sh = $('shift');
+    if (sh) sh.style.opacity = String((isNight ? Math.min(prefs.brightness, 40) : prefs.brightness) / 100);
   }
   function savePrefs() { store.set('spareglass.prefs', JSON.stringify(prefs)); }
   function esc(s) {
@@ -222,16 +240,45 @@
     return h + '</div>';
   }
 
+  function renderSitesSummary(ph) {
+    var projects = (ph && ph.projects) || [];
+    var totalLive = 0, totalVis = 0, prevVis = 0;
+    projects.forEach(function (p) {
+      totalLive += Number(p.live) || 0;
+      totalVis += (p.today && p.today.visitors) || 0;
+      prevVis += (p.yesterday && p.yesterday.visitors) || 0;
+    });
+    var h = '<div class="card"><div class="label">Websites' +
+      '<span class="live">' + (totalLive ? '● ' + totalLive + ' live' : '● 0 live') + '</span></div>' +
+      '<div class="hero"><span class="big">' + fmt(totalVis) + '</span><span class="unit">visitors ' + delta(totalVis, prevVis) + '</span></div>';
+    h += '<div class="list">';
+    projects.slice(0, 4).forEach(function (p) {
+      var v = (p.today && p.today.visitors) || 0;
+      var y = (p.yesterday && p.yesterday.visitors) || 0;
+      var pv = (p.today && p.today.pageviews) || 0;
+      h += '<div class="site-row"><div class="site-top"><span class="name">' + esc(p.name) + '</span>' +
+        '<span class="val">' + fmt(v) + ' ' + delta(v, y) + '</span></div>' +
+        '<div class="site-sub">' + (p.live ? '<span class="live">● ' + p.live + ' live</span> · ' : '') +
+        fmt(pv) + ' views · ' + fmt(y) + ' yday</div></div>';
+    });
+    h += '</div>';
+    if (projects[0] && projects[0].series && projects[0].series.length) {
+      h += spark(projects[0].series.map(function (x) { return x.visitors; }), '#7cc4ff');
+    }
+    return h + '</div>';
+  }
+
   function renderPosthogEmpty(errors) {
     var msg = errors && errors.posthog ? errors.posthog :
-      'Add POSTHOG_PERSONAL_API_KEY and a project id to .env on the Mac to show analytics here.';
+      'Add POSTHOG_PERSONAL_API_KEY and a project id to .env where Spareglass runs to show analytics here.';
     return '<div class="card"><div class="label">Analytics</div><div class="muted">' + esc(msg) + '</div></div>';
   }
 
   // ---------- page: PostHog dashboards ----------
   var TILE_COLORS = ['#7cc4ff', '#5fd39a', '#e7926a', '#b79cff'];
-  function renderDashTile(t) {
-    var h = '<div class="dtile"><div class="dname">' + esc(t.name) + '</div>';
+  function renderDashTile(t, d) {
+    var key = (d ? String(d.projectId || '') + '|' + String(d.id || '') + '|' : '||') + String(t.id || '');
+    var h = '<div class="dtile clickable" role="button" tabindex="0" data-dash-tile="' + esc(key) + '"><div class="dname">' + esc(t.name) + '</div>';
     if (t.kind === 'number') {
       h += '<div class="dval">' + esc(fmt(t.value)) + (t.unit ? '<span class="dunit">' + esc(t.unit) + '</span>' : '') + '</div>';
     } else if (t.kind === 'trend') {
@@ -264,8 +311,8 @@
       h += '</div>';
     } else if (t.kind === 'table') {
       h += '<table class="dtable">';
-      if (t.columns.length) h += '<tr>' + t.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
-      t.rows.slice(0, 4).forEach(function (r) { h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+      if (t.columns.length) h += '<tr>' + t.columns.slice(0, 3).map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+      t.rows.slice(0, 4).forEach(function (r) { h += '<tr>' + r.slice(0, 3).map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
       h += '</table>';
     } else if (t.kind === 'error') {
       h += '<div class="error">' + esc(t.error) + '</div>';
@@ -278,19 +325,121 @@
   }
 
   function renderDashPage(d, tiles, part, parts) {
-    var h = '<div class="card dash"><div class="label">' + esc(d.name) +
+    var appTag = d.projectName ? '<span class="dapp">' + esc(d.projectName) + '</span>' : '';
+    var h = '<div class="card dash"><div class="label">' + appTag + esc(d.name) +
       '<span class="meta">PostHog' + (parts > 1 ? ' · ' + (part + 1) + '/' + parts : '') + '</span></div>';
     if (d.error) return h + '<div class="error">' + esc(d.error) + '</div></div>';
     if (!tiles.length) return h + '<div class="muted">This dashboard has no insights.</div></div>';
     h += '<div class="dgrid">';
-    tiles.forEach(function (t) { h += renderDashTile(t); });
+    tiles.forEach(function (t) { h += renderDashTile(t, d); });
     return h + '</div></div>';
+  }
+
+  function findDashTile(key) {
+    if (!key || !state.data || !state.data.posthog || !state.data.posthog.dashboards) return null;
+    var p = String(key).split('|');
+    var projId = p[0], dashId = p[1], tileId = p[2];
+    var list = state.data.posthog.dashboards;
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      if (String(d.projectId || '') === projId && String(d.id || '') === dashId) {
+        var tiles = d.tiles || [];
+        for (var j = 0; j < tiles.length; j++) {
+          if (String(tiles[j].id || '') === tileId) return { dash: d, tile: tiles[j] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function renderDashTileSheet(key) {
+    var found = findDashTile(key);
+    if (!found) { closeSheet(); return; }
+    var d = found.dash, t = found.tile;
+    var head = (d.projectName ? d.projectName + ' · ' : '') + (d.name || 'PostHog');
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>' + esc(head) + '</span>' +
+      '<div class="sheet-actions">' +
+      (t.url ? '<a class="btn small" href="' + esc(t.url) + '" target="_blank" rel="noopener">PostHog ↗</a>' : '') +
+      '<button class="btn small" data-close-sheet="1">Done</button></div></div>';
+    h += '<div class="detail-title">' + esc(t.name) + '</div>';
+    if (t.description) h += '<div class="detail-desc">' + esc(t.description) + '</div>';
+
+    if (t.kind === 'number') {
+      h += '<div class="detail-big">' + esc(fmt(t.value)) + (t.unit ? '<span>' + esc(t.unit) + '</span>' : '') + '</div>';
+    } else if (t.kind === 'trend') {
+      t.series.forEach(function (s, idx) {
+        var col = TILE_COLORS[idx % 4];
+        var vals = s.data || [];
+        var min = vals.length ? Math.min.apply(null, vals) : 0;
+        var max = vals.length ? Math.max.apply(null, vals) : 0;
+        var avg = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : 0;
+        h += '<div class="detail-series">';
+        if (s.label) h += '<div class="detail-sname" style="color:' + col + '">' + esc(s.label) + '</div>';
+        h += '<div class="detail-stats">' +
+          '<div class="dstat"><b>' + esc(fmt(s.total)) + '</b><span>Total</span></div>' +
+          (s.lastValue != null ? '<div class="dstat"><b>' + esc(fmt(s.lastValue)) + '</b><span>Latest</span></div>' : '') +
+          '<div class="dstat"><b>' + esc(fmt(Math.round(avg * 10) / 10)) + '</b><span>Avg</span></div>' +
+          '<div class="dstat"><b>' + esc(fmt(max)) + '</b><span>Peak</span></div>' +
+          '<div class="dstat"><b>' + esc(fmt(min)) + '</b><span>Low</span></div>' +
+          '</div>';
+        h += spark(vals, col, null, 'detail-spark');
+        if (vals.length) {
+          var labels = s.labels || [];
+          var startIdx = Math.max(0, vals.length - 10);
+          h += '<table class="detail-table"><tr><th>Period</th><th class="num">Value</th></tr>';
+          for (var k = vals.length - 1; k >= startIdx; k--) {
+            var lbl = labels[k] ? labels[k] : ('#' + (k + 1));
+            h += '<tr><td>' + esc(lbl) + '</td><td class="num">' + esc(fmt(vals[k])) + '</td></tr>';
+          }
+          h += '</table>';
+        }
+        h += '</div>';
+      });
+    } else if (t.kind === 'funnel') {
+      var top = (t.steps[0] && t.steps[0].count) || 1;
+      h += '<div class="detail-big">' + Math.round(t.conversion * 1000) / 10 + '%<span>overall conversion</span></div>';
+      h += '<div class="detail-funnel">';
+      t.steps.forEach(function (st, i) {
+        var pctTop = Math.round((st.count / top) * 1000) / 10;
+        var prev = i > 0 ? t.steps[i - 1].count : st.count;
+        var pctPrev = prev ? Math.round((st.count / prev) * 1000) / 10 : 0;
+        h += '<div class="dfrow"><div class="dfhead"><span>' + (i + 1) + '. ' + esc(st.name) + '</span>' +
+          '<b>' + esc(fmt(st.count)) + ' <em>(' + pctTop + '%' + (i > 0 ? ' · ' + pctPrev + '% of prev' : '') + ')</em></b></div>' +
+          '<div class="bar" style="width:' + Math.max(2, st.count / top * 100).toFixed(1) + '%"></div></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'bars') {
+      var maxB = (t.items[0] && t.items[0].value) || 1;
+      var sumB = t.items.reduce(function (a, b) { return a + (b.value || 0); }, 0) || 1;
+      h += '<div class="list">';
+      t.items.forEach(function (it) {
+        var pct = Math.round((it.value / sumB) * 1000) / 10;
+        h += '<div class="item"><span class="name">' + esc(it.label || '(none)') + '</span>' +
+          '<span class="val">' + esc(fmt(it.value)) + ' <em class="muted">(' + pct + '%)</em></span></div>' +
+          '<div class="bar" style="width:' + (it.value / maxB * 100).toFixed(1) + '%"></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'table') {
+      h += '<table class="detail-table">';
+      if (t.columns.length) h += '<tr>' + t.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+      t.rows.forEach(function (r) { h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+      h += '</table>';
+    } else if (t.kind === 'error') {
+      h += '<div class="error">' + esc(t.error) + '</div>';
+    } else if (t.kind === 'empty') {
+      h += '<div class="muted">No data in this range.</div>';
+    } else {
+      h += '<div class="muted">This chart type renders in PostHog only. Tap "PostHog ↗" above to view it directly.</div>';
+    }
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
   }
 
   // ---------- pages: ops integrations ----------
   function opsMissing(title, st, hint) {
     return '<div class="card"><div class="label">' + esc(title) + '</div><div class="muted">Add ' +
-      st.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env on the Mac' + (hint ? '. ' + esc(hint) : '') + '.</div></div>';
+      st.missing.map(function (m) { return '<code>' + esc(m) + '</code>'; }).join(', ') + ' to .env where Spareglass runs' + (hint ? '. ' + esc(hint) : '') + '.</div></div>';
   }
   function opsError(title, st) {
     return '<div class="card"><div class="label">' + esc(title) + '</div><div class="error">' + esc(st.error) + '</div></div>';
@@ -394,31 +543,129 @@
   }
 
   function renderGithub(st) {
-    var h = '<div class="card"><div class="label">GitHub' + (st.data ? '<span class="meta">' + esc(st.data.user) + '</span>' : '') + '</div>';
+    var h = '<div class="card gh-card"><div class="label">GitHub' + (st.data ? '<span class="meta">' + esc(st.data.user) + '</span>' : '') + '</div>';
     if (!st.data) return h + '<div class="error">' + esc(st.error || 'Waiting…') + '</div></div>';
     var g = st.data;
-    h += '<div class="row">' + stat(g.openTotal, 'open PRs') + stat(g.reviewRequests.length, 'review requests') + stat(g.failing.length, 'failing checks') + '</div>';
-    function prs(title, list, cls) {
+    var revN = g.reviewRequests.length;
+    var failN = g.failing.length;
+    h += '<div class="gh-kpis">' +
+      '<button class="gh-kpi" data-gh-view="open"><b>' + esc(fmt(g.openTotal)) + '</b><span>Open PRs</span></button>' +
+      '<button class="gh-kpi' + (revN ? ' warn' : '') + '" data-gh-view="review"><b>' + esc(fmt(revN)) + '</b><span>Review</span></button>' +
+      '<button class="gh-kpi' + (failN ? ' bad' : ' ok') + '" data-gh-view="failing"><b>' + esc(fmt(failN)) + '</b><span>Failing</span></button>' +
+      '</div>';
+
+    function prSection(title, list, viewKey, cls) {
       if (!list.length) return '';
-      var o = '<div class="opsname ' + (cls || '') + '">' + title + '</div><div class="list">';
+      var o = '<div class="gh-sec"><div class="gh-sechead ' + (cls || '') + '"><span>' + esc(title) + '</span>' +
+        '<button class="gh-more" data-gh-view="' + esc(viewKey) + '">' + (list.length > 3 ? 'All ' + list.length + ' ↗' : list.length) + '</button></div>';
       list.slice(0, 3).forEach(function (p) {
-        o += '<div class="item"><span class="name">' + esc(p.repo.split('/')[1]) + '#' + p.number + ' ' + esc(p.title) + '</span><span class="val">' + esc(agoDays(p.updatedAt)) + '</span></div>';
+        var shortRepo = p.repo.split('/')[1] || p.repo;
+        o += '<a class="gh-pr" href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
+          '<span class="gh-repo">' + esc(shortRepo) + '</span>' +
+          '<span class="gh-num">#' + p.number + '</span>' +
+          '<span class="gh-title">' + esc(p.title) + '</span>' +
+          '<span class="gh-age">' + esc(agoDays(p.updatedAt)) + '</span></a>';
       });
       return o + '</div>';
     }
-    h += prs('Needs your review', g.reviewRequests) + prs('Failing checks', g.failing, 'badtxt');
+
+    h += prSection('Needs your review', g.reviewRequests, 'review', 'warntxt');
+    h += prSection('Failing checks', g.failing, 'failing', 'badtxt');
+
     if (g.openByRepo.length) {
-      h += '<div class="opsname">Open PRs by repo</div><div class="chips">';
-      g.openByRepo.slice(0, 8).forEach(function (r) { h += '<span class="chip">' + esc(r.repo.split('/')[1]) + ' <b>' + r.count + '</b></span>'; });
-      h += '</div>';
+      h += '<div class="gh-sec"><div class="gh-sechead"><span>Open PRs by repo</span>' +
+        '<button class="gh-more" data-gh-view="open">All ' + g.openTotal + ' ↗</button></div><div class="chips">';
+      g.openByRepo.slice(0, 8).forEach(function (r) {
+        h += '<button class="chip gh-rchip" data-gh-view="repo|' + esc(r.repo) + '">' + esc(r.repo.split('/')[1]) + ' <b>' + r.count + '</b></button>';
+      });
+      h += '</div></div>';
     }
-    var rel = (g.releases || []).filter(function (r) { return r.tag; }).slice(0, mode === 'tv' ? 6 : 4);
+
+    var rel = (g.releases || []).filter(function (r) { return r.tag; });
     if (rel.length) {
-      h += '<div class="opsname">Latest releases</div><div class="list">';
-      rel.forEach(function (r) { h += '<div class="item"><span class="name">' + esc(r.repo.split('/')[1]) + '</span><span class="val">' + esc(r.tag) + (r.date ? ' · ' + esc(agoDays(r.date)) : '') + '</span></div>'; });
+      h += '<div class="gh-sec"><div class="gh-sechead"><span>Latest releases</span>' +
+        (rel.length > 3 ? '<button class="gh-more" data-gh-view="releases">All ' + rel.length + ' ↗</button>' : '') + '</div>';
+      rel.slice(0, mode === 'tv' ? 5 : 3).forEach(function (r) {
+        var shortRepo = r.repo.split('/')[1] || r.repo;
+        var tag = '<span class="gh-tag">' + esc(r.tag) + '</span>';
+        var inner = '<span class="gh-relname">' + esc(shortRepo) + '</span>' + tag +
+          (r.date ? '<span class="gh-age">' + esc(agoDays(r.date)) + '</span>' : '');
+        h += r.url
+          ? '<a class="gh-rel" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+          : '<div class="gh-rel">' + inner + '</div>';
+      });
       h += '</div>';
     }
     return h + '</div>';
+  }
+
+  function renderGithubSheet(view) {
+    var g = state.data && state.data.integrations && state.data.integrations.github && state.data.integrations.github.data;
+    if (!g) { closeSheet(); return; }
+    var parts = String(view || 'open').split('|');
+    var kind = parts[0], repoFilter = parts[1] || '';
+    var title = 'GitHub';
+    var items = [];
+    var failMap = {}, revMap = {};
+    (g.failing || []).forEach(function (p) { failMap[p.repo + '#' + p.number] = true; });
+    (g.reviewRequests || []).forEach(function (p) { revMap[p.repo + '#' + p.number] = true; });
+
+    if (kind === 'review') { title = 'Needs your review (' + g.reviewRequests.length + ')'; items = g.reviewRequests; }
+    else if (kind === 'failing') { title = 'Failing checks (' + g.failing.length + ')'; items = g.failing; }
+    else if (kind === 'repo') {
+      var shortR = repoFilter.split('/')[1] || repoFilter;
+      items = (g.openPrs || []).filter(function (p) { return p.repo === repoFilter; });
+      title = shortR + ' · ' + items.length + ' open PR' + (items.length === 1 ? '' : 's');
+    } else if (kind === 'releases') {
+      title = 'Latest releases';
+    } else {
+      items = g.openPrs || [];
+      title = 'All open PRs (' + g.openTotal + ')';
+    }
+
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>GitHub · ' + esc(g.user || '') + '</span>' +
+      '<div class="sheet-actions">' +
+      '<a class="btn small" href="https://github.com/pulls" target="_blank" rel="noopener">GitHub ↗</a>' +
+      '<button class="btn small" data-close-sheet="1">Done</button></div></div>';
+    h += '<div class="detail-title">' + esc(title) + '</div>';
+
+    // Quick filter tabs inside the sheet
+    h += '<div class="gh-tabs">' +
+      '<button class="gh-tab' + (kind === 'open' ? ' on' : '') + '" data-gh-view="open">Open (' + g.openTotal + ')</button>' +
+      '<button class="gh-tab' + (kind === 'review' ? ' on' : '') + '" data-gh-view="review">Review (' + g.reviewRequests.length + ')</button>' +
+      '<button class="gh-tab' + (kind === 'failing' ? ' on' : '') + '" data-gh-view="failing">Failing (' + g.failing.length + ')</button>' +
+      '<button class="gh-tab' + (kind === 'releases' ? ' on' : '') + '" data-gh-view="releases">Releases</button>' +
+      '</div>';
+
+    if (kind === 'releases') {
+      var rels = (g.releases || []).filter(function (r) { return r.tag; });
+      if (!rels.length) h += '<div class="muted">No releases or tags found.</div>';
+      rels.forEach(function (r) {
+        var inner = '<span class="gh-relname">' + esc(r.repo) + '</span><span class="gh-tag">' + esc(r.tag) + '</span>' +
+          (r.date ? '<span class="gh-age">' + esc(agoDays(r.date)) + '</span>' : '');
+        h += r.url
+          ? '<a class="gh-rel detail" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+          : '<div class="gh-rel detail">' + inner + '</div>';
+      });
+    } else {
+      if (!items.length) h += '<div class="muted">No pull requests here.</div>';
+      items.forEach(function (p) {
+        var shortRepo = p.repo.split('/')[1] || p.repo;
+        var k = p.repo + '#' + p.number;
+        var badges = '';
+        if (failMap[k]) badges += '<span class="gh-badge bad">failing</span>';
+        if (revMap[k]) badges += '<span class="gh-badge warn">review</span>';
+        h += '<a class="gh-pr detail" href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
+          '<div class="gh-pr-top"><span class="gh-repo">' + esc(shortRepo) + '</span><span class="gh-num">#' + p.number + '</span>' +
+          badges + '<span class="gh-age">' + esc(agoDays(p.updatedAt)) + '</span></div>' +
+          '<div class="gh-pr-full">' + esc(p.title) + '</div>' +
+          (p.author ? '<div class="gh-pr-meta">by ' + esc(p.author) + '</div>' : '') +
+          '</a>';
+      });
+    }
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
   }
 
   // ---------- page: business ----------
@@ -431,7 +678,7 @@
   function renderBusiness(tickers) {
     var h = '<div class="card"><div class="label">Business</div>';
     if (!tickers || !tickers.length) {
-      return h + '<div class="muted">Add tickers to config.json on the Mac: PostHog events, Stripe MRR and revenue, Supabase row counts, any JSON endpoint or a local script.</div></div>';
+      return h + '<div class="muted">Add tickers to config.json: PostHog events, Stripe MRR and revenue, Supabase row counts, any JSON endpoint or a local script.</div></div>';
     }
     h += '<div class="tiles">';
     tickers.forEach(function (t) {
@@ -482,21 +729,375 @@
     return h + '</div>';
   }
 
-  // ---------- page: agents ----------
-  var STATUS_LABEL = { attention: 'Needs you', working: 'Working', idle: 'Idle', done: 'Done', ended: 'Ended' };
+  function inTime(ts) {
+    var ms = Math.max(0, ts - Date.now());
+    var m = Math.round(ms / 60000);
+    if (m < 60) return m + 'm';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  function renderLimits(t, limits) {
+    if (!t) return '<div class="card"><div class="label">Usage limits</div><div class="muted">No local agent logs yet.</div></div>';
+    var b5 = t.bySource5h || {}, bw = t.bySourceWeek || {};
+    var defaults = { claude: { h5: 20, d7: 150 }, codex: { h5: 15, d7: 100 }, antigravity: { h5: 20, d7: 150 } };
+    var cfg = limits || defaults;
+    var h = '<div class="card"><div class="label">Usage limits<span class="meta">5h &amp; 7d rolling · est.</span></div>';
+    h += '<div class="lim-list">';
+    ['claude', 'codex', 'antigravity'].forEach(function (k) {
+      var info = SOURCE_INFO[k];
+      var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
+      var cap = cfg[k] || defaults[k];
+      var c5 = Number(cap && cap.h5) || defaults[k].h5;
+      var c7 = Number(cap && cap.d7) || defaults[k].d7;
+      var p5 = Math.min(100, Math.round(((d5.cost || 0) / c5) * 100));
+      var p7 = Math.min(100, Math.round(((w.cost || 0) / c7) * 100));
+      var col5 = p5 >= 95 ? 'var(--bad)' : (p5 >= 80 ? '#ff9f43' : info.color);
+      var col7 = p7 >= 95 ? 'var(--bad)' : (p7 >= 80 ? '#ff9f43' : info.color);
+      var frees = d5.resetsAt && d5.resetsAt > Date.now() ? 'frees ' + inTime(d5.resetsAt) : 'quiet';
+      h += '<div class="lim-card">' +
+        '<div class="lim-head"><span style="color:' + info.color + '">' + info.name + '</span><span class="lim-reset">' + frees + '</span></div>' +
+        '<div class="lim-row"><span class="lim-lbl">5h</span>' +
+          '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(d5.total ? 3 : 0, p5) + '%;background:' + col5 + '"></div></div>' +
+          '<span class="lim-pct" style="color:' + col5 + '">' + p5 + '%</span></div>' +
+        '<div class="lim-sub">' + money(d5.cost, 'USD') + ' / ' + money(c5, 'USD') + ' · ' + fmt(d5.total) + ' tok</div>' +
+        '<div class="lim-row"><span class="lim-lbl">7d</span>' +
+          '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(w.total ? 3 : 0, p7) + '%;background:' + col7 + ';opacity:.75"></div></div>' +
+          '<span class="lim-pct">' + p7 + '%</span></div>' +
+        '<div class="lim-sub">' + money(w.cost, 'USD') + ' / ' + money(c7, 'USD') + ' · ' + fmt(w.total) + ' tok</div>' +
+      '</div>';
+    });
+    h += '</div><div class="sh">API-equivalent estimates from local logs. Customize caps under <code>usageLimits</code> in <code>config.json</code>.</div></div>';
+    return h;
+  }
+
+  // ---------- page: agents + needs-you ----------
+  var STATUS_LABEL = { attention: 'Needs you', error: 'Error', working: 'Working', idle: 'Idle', done: 'Done', ended: 'Ended' };
   var SRC_LABEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' };
+  var ACTIVITY_INFO = {
+    thinking: { icon: '◐', label: 'Thinking' },
+    reading: { icon: '📖', label: 'Reading' },
+    editing: { icon: '✎', label: 'Editing' },
+    running: { icon: '▶', label: 'Running' },
+    searching: { icon: '⌕', label: 'Searching' },
+    planning: { icon: '☰', label: 'Planning' },
+    delegating: { icon: '❖', label: 'Delegating' },
+    compacting: { icon: '▤', label: 'Compacting' },
+    error: { icon: '✕', label: 'Error' },
+  };
+  function renderProjectMark(s) {
+    var id = s && s.identity;
+    if (!id) return '<span class="sdot"></span>';
+    return '<span class="pmark" style="color:' + esc(id.color) + '">' + esc(id.shape) + '</span>';
+  }
+  function renderActivityBadge(s) {
+    if (s.status === 'attention') return '<span class="act-pill warn">! Asking</span>';
+    if (s.status === 'error' || s.activity === 'error') return '<span class="act-pill err">✕ Error</span>';
+    if (s.status === 'done' && s.unseen) return '<span class="act-pill unseen">★ Unseen</span>';
+    var info = s.activity && ACTIVITY_INFO[s.activity];
+    if (!info) return '';
+    return '<span class="act-pill">' + info.icon + ' ' + info.label + '</span>';
+  }
+  function renderAgentMeta(s) {
+    var parts = [];
+    if (s.contextPct != null) parts.push(s.contextPct + '% ctx');
+    if (s.tokens != null && s.tokens > 0) parts.push(fmt(s.tokens) + ' tok');
+    if (s.cost != null && s.cost > 0) parts.push('est. ' + money(s.cost, 'USD'));
+    if (s.turns) parts.push(s.turns + (s.turns === 1 ? ' turn' : ' turns'));
+    var h = '';
+    if (s.contextPct != null) {
+      var pct = Math.max(0, Math.min(100, Math.round(s.contextPct)));
+      h += '<div class="ctx-bar"><div class="ctx-fill' + (pct >= 85 ? ' warn' : '') + '" style="width:' + pct + '%"></div></div>';
+    }
+    if (parts.length) h += '<div class="ameta">' + esc(parts.join(' · ')) + '</div>';
+    return h;
+  }
+  function renderSubagents(s) {
+    var list = s.subagentList;
+    if (!list || !list.length) return '';
+    var h = '<details class="sub-list"><summary>' + list.length + (list.length === 1 ? ' subagent' : ' subagents') + '</summary><ul>';
+    list.forEach(function (sub) {
+      h += '<li class="sub-item ' + esc(sub.status) + '"><span class="sub-type">' + esc(sub.type) + '</span> ' +
+        esc(sub.task) + ' <span class="sub-st">' + esc(sub.status) + '</span></li>';
+    });
+    return h + '</ul></details>';
+  }
+  function renderAgentActions(s) {
+    if (s.passive || !canAct()) return '';
+    var confirming = state.stopConfirm && state.stopConfirm.id === s.id && state.stopConfirm.until > Date.now();
+    var h = '<div class="aacts">';
+    if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
+    h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
+    if (s.cwd) h += '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>';
+    if (s.status === 'working' || s.status === 'attention') {
+      h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
+      h += '<button class="link stop-btn" data-agent-stop="' + esc(s.id) + '">' + (confirming ? 'Confirm stop?' : 'Stop') + '</button>';
+    }
+    h += '<button class="link" data-agent-hide="' + esc(s.id) + '">Hide</button>';
+    h += '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
+    return h;
+  }
+  function renderLostBanner(a) {
+    var lost = a && a.lost;
+    if (!lost || !lost.length || !canAct()) return '';
+    var h = '<div class="lost-box"><div class="lost-head">Interrupted by restart (' + lost.length + ')</div>';
+    lost.forEach(function (s) {
+      h += '<div class="lost-row"><span>' + esc(s.project) + ' <span class="badge ' + esc(s.source) + '">' + esc(SRC_LABEL[s.source] || s.source) + '</span></span>' +
+        '<span><button class="link seen-btn" data-agent-resume="' + esc(s.id) + '">Resume</button>' +
+        '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></span></div>';
+    });
+    return h + '</div>';
+  }
+  function renderPromptQueue(s) {
+    if (!isAdmin() || s.passive || s.pending || s.status === 'ended') return '';
+    if (s.queuedPrompt) {
+      return '<div class="qbar"><span class="qtag">Queued: ' + esc(s.queuedPrompt.text) + '</span>' +
+        '<button class="link stop-btn" data-prompt-cancel="' + esc(s.id) + '">Cancel</button></div>';
+    }
+    var btnLabel = s.status === 'working' ? 'Queue' : 'Send';
+    return '<div class="qreply"><input class="qinput" type="text" placeholder="' + (s.status === 'working' ? 'Queue next prompt…' : 'Send prompt…') + '" data-pinput="' + esc(s.id) + '" />' +
+      '<button class="btn small" data-prompt-send="' + esc(s.id) + '">' + btnLabel + '</button></div>';
+  }
+  function renderPending(s, away) {
+    var p = s.pending;
+    if (!p) return '';
+    var h = '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
+    if (!canAct()) {
+      return h + '<div class="phint">View-only screen · answer from an act-scoped phone or browser.</div></div>';
+    }
+    if (p.remote && p.expiresAt > Date.now()) {
+      var k = esc(s.id) + '|' + esc(p.id);
+      if (p.kind === 'question') {
+        if (p.options && p.options.length) {
+          h += '<div class="qopts">';
+          p.options.forEach(function (opt) {
+            h += '<button class="btn small qopt" data-answer-option="' + k + '|' + esc(opt) + '">' + esc(opt) + '</button>';
+          });
+          h += '</div>';
+        }
+        if (p.allowFreeText !== false) {
+          h += '<div class="qreply"><input class="qinput" type="text" placeholder="Type an answer…" data-qinput="' + k + '" />' +
+            '<button class="btn small approve" data-answer-send="' + k + '">Send</button>' +
+            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        } else {
+          h += '<div class="pbtns"><span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+        }
+      } else {
+        h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
+          '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
+          '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
+      }
+    } else if (!p.remote) {
+      h += '<div class="phint">Answer in terminal' + (away ? '' : ', or turn on Away mode to answer from here next time') + '.</div>';
+    }
+    return h + '</div>';
+  }
+  // 100% original Spareglass optical prism / glass-lens emblem per agent state.
+  // Pure inline SVG, ES2017, zero external assets, crisp on old phones & TVs.
+  function renderGlassGlyph(s) {
+    var col = (s.identity && s.identity.color) || '#7cc4ff';
+    var pct = s.contextPct != null ? Math.max(0, Math.min(100, Math.round(s.contextPct))) : 0;
+    var r = 27, C = Math.round(2 * Math.PI * r * 10) / 10;
+    var dash = Math.round((pct / 100) * C * 10) / 10;
+    var isAsk = s.status === 'attention';
+    var isErr = s.status === 'error' || s.activity === 'error';
+    var isUnseen = s.status === 'done' && s.unseen;
+    var ringCol = isAsk ? '#1a1204' : (isErr ? '#ff6b6b' : (pct >= 85 ? '#ff9f43' : (isUnseen ? '#5fd39a' : col)));
+    var trackCol = isAsk ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.09)';
+    var inner = '';
+
+    if (isAsk) {
+      inner = '<polygon points="32,12 52,32 32,52 12,32" fill="rgba(0,0,0,0.16)" stroke="#140e04" stroke-width="2.4" class="glass-beacon"/>' +
+        '<text x="32" y="39" text-anchor="middle" fill="#140e04" font-size="22" font-weight="700" font-family="ui-monospace,Menlo,monospace">' +
+        (s.pending && s.pending.kind === 'question' ? '?' : '!') + '</text>';
+    } else if (isErr) {
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,107,107,0.14)" stroke="#ff6b6b" stroke-width="2" class="glass-pulse"/>' +
+        '<path d="M24 24 L40 40 M40 24 L24 40" stroke="#ff6b6b" stroke-width="2.8" stroke-linecap="round"/>';
+    } else if (isUnseen) {
+      inner = '<polygon points="32,13 49,32 32,51 15,32" fill="rgba(95,211,154,0.16)" stroke="#5fd39a" stroke-width="2" class="glass-pulse"/>' +
+        '<path d="M24 32 L30 38 L41 25" fill="none" stroke="#5fd39a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else {
+      var act = s.activity || (s.status === 'working' ? 'thinking' : 'idle');
+      var ringCls = s.status === 'working' ? 'glass-pulse' : 'glass-breathe';
+      inner = '<circle cx="32" cy="32" r="18" fill="rgba(255,255,255,0.03)" stroke="' + esc(col) + '" stroke-width="1.6" stroke-opacity="0.75" class="' + ringCls + '"/>';
+      if (act === 'editing') {
+        inner += '<path d="M23 39 L37 25 M34 22 L40 28 M21 41 L25 40 L22 37 Z" fill="none" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+      } else if (act === 'running') {
+        inner += '<path d="M22 26 L29 32 L22 38 M32 38 L42 38" fill="none" stroke="' + esc(col) + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+      } else if (act === 'searching') {
+        inner += '<circle cx="30" cy="30" r="7" fill="none" stroke="' + esc(col) + '" stroke-width="2.2"/>' +
+          '<path d="M35 35 L42 42" stroke="' + esc(col) + '" stroke-width="2.4" stroke-linecap="round"/>';
+      } else if (act === 'reading') {
+        inner += '<path d="M22 25 H31 V40 H22 Z M33 25 H42 V40 H33 Z" fill="none" stroke="' + esc(col) + '" stroke-width="1.8" stroke-linejoin="round"/>';
+      } else if (act === 'planning') {
+        inner += '<path d="M23 26 H41 M23 32 H37 M23 38 H33" stroke="' + esc(col) + '" stroke-width="2.2" stroke-linecap="round"/>';
+      } else if (act === 'delegating') {
+        inner += '<circle cx="32" cy="32" r="5" fill="' + esc(col) + '"/>' +
+          '<g class="glass-spin"><circle cx="21" cy="24" r="3" fill="#b79cff"/><circle cx="43" cy="24" r="3" fill="#b79cff"/>' +
+          '<circle cx="32" cy="44" r="3" fill="#b79cff"/></g>';
+      } else if (act === 'compacting') {
+        inner += '<path d="M20 32 H28 M25 28 L29 32 L25 36 M44 32 H36 M39 28 L35 32 L39 36" fill="none" stroke="#ffc861" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="glass-pulse"/>';
+      } else if (act === 'thinking') {
+        inner += '<circle cx="32" cy="32" r="10" fill="none" stroke="' + esc(col) + '" stroke-width="2" stroke-dasharray="14 8" class="glass-spin"/>' +
+          '<circle cx="32" cy="32" r="3.5" fill="' + esc(col) + '" class="glass-pulse"/>';
+      } else {
+        inner += '<circle cx="32" cy="32" r="9" fill="none" stroke="' + esc(col) + '" stroke-width="1.6" stroke-dasharray="8 6" class="glass-spin-slow"/>' +
+          '<circle cx="32" cy="32" r="3" fill="' + esc(col) + '" fill-opacity="0.7"/>';
+      }
+    }
+
+    return '<svg class="glass-svg" viewBox="0 0 64 64" aria-hidden="true">' +
+      '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + trackCol + '" stroke-width="3"/>' +
+      (pct > 0 ? '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + esc(ringCol) + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + C + '" transform="rotate(-90 32 32)"/>' : '') +
+      inner + '</svg>';
+  }
+  var PALETTE_CLI = ['#7cc4ff', '#5fd39a', '#ffc861', '#e7926a', '#b79cff', '#ff7b9c', '#56d6d6', '#a9dc76'];
+  var SHAPES_CLI = ['●', '■', '▲', '◆', '⬟', '★'];
+  function clientIdentity(key) {
+    var s = String(key || 'agent'), h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return { color: PALETTE_CLI[h % PALETTE_CLI.length], shape: SHAPES_CLI[(h >>> 8) % SHAPES_CLI.length], key: s };
+  }
+  function tileSubtitle(s) {
+    if (s.status === 'attention') {
+      if (s.pending && s.pending.kind === 'question') return s.pending.detail || 'needs answer';
+      return s.pending ? ('allow ' + s.pending.tool + '?') : 'needs you';
+    }
+    if (s.status === 'error') return s.message || 'error';
+    if (s.status === 'done' && s.unseen) return 'finished · unseen' + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+    if (s.passive && s.status === 'idle') return ago(s.updatedAt) + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+    var act = s.activity || (s.status === 'working' ? 'working' : s.status);
+    return act + (s.contextPct != null ? ' · ' + s.contextPct + '% ctx' : '');
+  }
+  function renderNeedsYou(a, settings, tokens) {
+    var list = ((a && a.needsYou) || []).slice();
+    var counts = (a && a.counts) || {};
+    var away = settings && settings.away;
+    var scopeNote = !canAct() ? ' · view-only' : '';
+
+    // Build fixed-slot map: hooked sessions keep their server-assigned slots,
+    // and recent log sessions fill open slots so the deck always shows live agents.
+    var bySlot = {};
+    var hookedKeys = {};
+    var seenLogIds = {};
+    var maxSlot = -1;
+    list.forEach(function (s) {
+      var sl = s.slot != null ? s.slot : 0;
+      bySlot[sl] = s;
+      hookedKeys[s.source + '|' + (s.project || '')] = true;
+      if (sl > maxSlot) maxSlot = sl;
+    });
+    var gridSize = Math.max(mode === 'tv' ? 8 : 6, maxSlot + 1);
+    var logList = (tokens && tokens.sessions) || [];
+    var nextFree = 0;
+    logList.forEach(function (p) {
+      var hkey = p.source + '|' + (p.project || '');
+      if (hookedKeys[hkey] || seenLogIds[p.id]) return;
+      while (bySlot[nextFree]) nextFree++;
+      if (nextFree >= gridSize) return;
+      seenLogIds[p.id] = true;
+      var active = Date.now() - p.lastActive < 5 * 60000;
+      var shortId = String(p.id || '').split(':').pop().slice(0, 6);
+      var proj = p.project || SRC_LABEL[p.source] || p.source;
+      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
+      var s = {
+        id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
+        slot: nextFree, status: active ? 'working' : 'idle', activity: active ? 'thinking' : null,
+        passive: true, updatedAt: p.lastActive, identity: clientIdentity(p.cwd || p.id || proj),
+        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday,
+        cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
+        message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
+          (p.model ? ' · ' + shortModel(p.model) : ''),
+      };
+      bySlot[nextFree] = s;
+      list.push(s);
+      if (nextFree > maxSlot) maxSlot = nextFree;
+    });
+
+    var h = '<div class="card agents needs-page"><div class="label">Agent deck' +
+      '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') +
+      (!counts.attention && !counts.working && list.length ? ' · ' + list.length + ' recent' : '') + scopeNote + '</span></div>';
+    if (canAct()) {
+      h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
+        '<span class="knob"></span>Away mode</button></div>';
+    }
+    h += renderLostBanner(a);
+    if (!list.length) {
+      h += '<div class="muted">All clear — no agents waiting, working, or unseen.</div>';
+      return h + '</div>';
+    }
+
+    var selected = null;
+    if (state.selectedTile) {
+      selected = list.filter(function (x) { return x.id === state.selectedTile; })[0] || null;
+    }
+    if (!selected && canAct() && mode !== 'tv') {
+      selected = list.filter(function (x) { return x.status === 'attention' && x.pending; })[0] || null;
+    }
+
+    h += '<div class="lens-grid">';
+    for (var slot = 0; slot < gridSize; slot++) {
+      var s = bySlot[slot];
+      if (!s) {
+        h += '<div class="lens-tile empty"><span class="slot-tag">#' + (slot + 1) + '</span></div>';
+        continue;
+      }
+      var isSel = selected && selected.id === s.id;
+      var cls = 'lens-tile st-' + s.status +
+        (s.status === 'done' && s.unseen ? ' unseen' : '') +
+        (s.leaving ? ' leaving' : '') +
+        (isSel ? ' sel' : '');
+      h += '<button type="button" class="' + cls + '" data-tile-select="' + esc(s.id) + '">' +
+        '<div class="lens-top">' +
+          (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '<span class="lens-src">' + esc(SRC_LABEL[s.source] || s.source) + '</span>') +
+          '<span class="slot-tag">#' + (slot + 1) + '</span>' +
+        '</div>' +
+        '<div class="lens-mid">' + renderGlassGlyph(s) + '</div>' +
+        '<div class="lens-foot">' +
+          '<div class="lens-name">' + esc(s.project) + '</div>' +
+          '<div class="lens-sub">' + esc(tileSubtitle(s)) + '</div>' +
+        '</div>' +
+      '</button>';
+    }
+    h += '</div>';
+
+    // Detail & action drawer for the selected tile (kept compact below the grid).
+    if (selected) {
+      h += '<div class="lens-drawer st-' + selected.status + '">' +
+        '<div class="agent-top">' + renderProjectMark(selected) +
+          '<span class="aname">' + esc(selected.project) + '</span>' +
+          '<span class="badge ' + esc(selected.source) + '">' + esc(SRC_LABEL[selected.source] || selected.source) + '</span>' +
+          renderActivityBadge(selected) +
+          '<span class="aago">' + ago(selected.updatedAt) + '</span>' +
+        '</div>';
+      if (selected.lastPrompt) h += '<div class="aprompt">“' + esc(selected.lastPrompt) + '”</div>';
+      if (selected.message) h += '<div class="amsg">' + esc(selected.message) + '</div>';
+      h += renderAgentMeta(selected);
+      h += renderSubagents(selected);
+      h += renderPending(selected, away);
+      h += renderPromptQueue(selected);
+      h += renderAgentActions(selected);
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
   function mergeSessions(a, tokens) {
     var live = ((a && a.sessions) || []).slice();
-    var seen = {};
-    live.forEach(function (s) { seen[s.source + '|' + (s.project || '')] = true; });
+    var hooked = {};
+    var seenId = {};
+    live.forEach(function (s) { hooked[s.source + '|' + (s.project || '')] = true; });
     ((tokens && tokens.sessions) || []).forEach(function (p) {
       var key = p.source + '|' + (p.project || '');
-      if (seen[key]) return;
-      seen[key] = true;
-      var active = Date.now() - p.lastActive < 3 * 60000;
+      if (hooked[key] || seenId[p.id]) return;
+      seenId[p.id] = true;
+      var active = Date.now() - p.lastActive < 5 * 60000;
+      var shortId = String(p.id || '').split(':').pop().slice(0, 6);
+      var proj = p.project || SRC_LABEL[p.source] || p.source;
+      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       live.push({
-        id: 'log:' + p.id, source: p.source, project: p.project || SRC_LABEL[p.source] || p.source, cwd: p.cwd,
+        id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
         status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
+        identity: clientIdentity(p.cwd || p.id || proj),
+        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday, cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
         message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
           (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +
           (p.model ? ' · ' + shortModel(p.model) : ''),
@@ -507,8 +1108,13 @@
   function agentsActive(d) {
     if (!d) return false;
     var c = d.agents && d.agents.counts;
-    if (c && (c.attention || c.working)) return true;
+    if (c && (c.attention || c.working || c.unseen || c.error)) return true;
     return ((d.tokens && d.tokens.sessions) || []).some(function (p) { return Date.now() - p.lastActive < 10 * 60000; });
+  }
+  function needsActive(d) {
+    if (!d) return false;
+    if (d.agents && d.agents.needsYou && d.agents.needsYou.length) return true;
+    return !!((d.tokens && d.tokens.sessions) || []).length;
   }
 
   function renderAgents(a, settings, tokens) {
@@ -516,9 +1122,10 @@
     var counts = (a && a.counts) || {};
     var away = settings && settings.away;
     var h = '<div class="card agents"><div class="label">Agents' +
-      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting</span></div>';
+      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting' +
+      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
     h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
-      '<span class="knob"></span>Away mode</button><button class="btn small" data-open-sheet="1">Options</button></div>';
+      '<span class="knob"></span>Away mode</button></div>';
     if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
     if (!sessions.length) {
       h += '<div class="muted">No agent activity in the last 12 hours.</div>';
@@ -527,32 +1134,23 @@
     var hooked = ((a && a.sessions) || []).length > 0;
     h += '<div class="agent-list">';
     sessions.slice(0, mode === 'tv' ? 5 : 8).forEach(function (s) {
-      h += '<div class="agent st-' + s.status + '"><div class="agent-top"><span class="sdot"></span>' +
+      var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
+      h += '<div class="agent st-' + s.status + ucls + '"><div class="agent-top">' + renderProjectMark(s) +
         '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
+        renderActivityBadge(s) +
+        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '') +
         '<span class="aago">' + esc(STATUS_LABEL[s.status] || s.status) + ' · ' + ago(s.updatedAt) + '</span></div>';
+      if (s.lastPrompt) h += '<div class="aprompt">“' + esc(s.lastPrompt) + '”</div>';
       h += '<div class="amsg">' + esc(s.message) + '</div>';
-      var p = s.pending;
-      if (p) {
-        h += '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
-        if (p.remote && p.expiresAt > Date.now()) {
-          var k = esc(s.id) + '|' + esc(p.id);
-          h += '<div class="pbtns"><button class="btn approve" data-decide="' + k + '|allow">Allow</button>' +
-            '<button class="btn deny" data-decide="' + k + '|deny">Deny</button>' +
-            '<span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></div>';
-        } else if (!p.remote) {
-          h += '<div class="phint">Answer in the terminal, or turn on Away mode to answer from here next time.</div>';
-        }
-        h += '</div>';
-      }
-      if (!s.passive) {
-        h += '<div class="aacts"><button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>' +
-          (s.cwd ? '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>' : '') +
-          '<button class="link" data-agent-dismiss="' + esc(s.id) + '">Dismiss</button></div>';
-      }
+      h += renderAgentMeta(s);
+      h += renderSubagents(s);
+      h += renderPending(s, away);
+      h += renderPromptQueue(s);
+      h += renderAgentActions(s);
       h += '</div>';
     });
     h += '</div>';
-    if (!hooked) h += '<div class="sh">From logs. Double-click <code>Install Agent Hooks.command</code> on the Mac for "needs you" alerts and Away mode.</div>';
+    if (!hooked) h += '<div class="sh">From logs. Run <code>npm run install-hooks</code> where Spareglass runs for "needs you" alerts and Away mode.</div>';
     return h + '</div>';
   }
 
@@ -567,8 +1165,11 @@
     });
     h += '</div><div class="pad">';
     pages[state.macroPage].buttons.forEach(function (b) {
-      h += '<button class="key ' + esc(b.color || '') + '" data-action="' + esc(b.id) + '">' +
-        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') + '<span class="klabel">' + esc(b.label) + '</span></button>';
+      var note = b.unsupported ? '<span class="knote">' + esc(b.unsupported) + '</span>' : '';
+      h += '<button class="key ' + esc(b.color || '') + (b.unsupported ? ' off' : '') + '"' +
+        (b.unsupported ? ' disabled title="' + esc(b.unsupported) + '"' : '') + ' data-action="' + esc(b.id) + '">' +
+        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') +
+        '<span class="klabel">' + esc(b.label) + note + '</span></button>';
     });
     return h + '</div></div>';
   }
@@ -690,7 +1291,8 @@
   // ---------- page: mac ----------
   function renderMac(d) {
     var s = d.system || {};
-    var h = '<div class="card"><div class="label">' + esc(s.host || 'Mac') + '</div>';
+    var h = '<div class="card"><div class="label">' + esc(s.host || 'This machine') +
+      (s.platform ? ' · ' + esc(s.platform) : '') + '</div>';
     var b = s.battery;
     h += '<div class="hero"><span class="big">' + (b ? b.percent + '%' : 'AC') + '</span><span class="unit">' +
       (b ? (b.charging ? 'charging' : 'on battery') : 'power') + '</span></div>';
@@ -702,7 +1304,9 @@
       stat(d.generatedAt ? hm(d.generatedAt) : '-', 'data at') + '</div>';
     h += '<div class="actions">';
     (d.actions || []).forEach(function (a) {
-      h += '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
+      h += a.unsupported
+        ? '<button class="btn off" disabled title="' + esc(a.unsupported) + '">' + esc(a.label) + '</button>'
+        : '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
     });
     h += '<button class="btn" data-refresh="1">Refresh now</button><button class="btn" data-open-sheet="1">Screen options</button></div>';
     return h + '</div>';
@@ -724,18 +1328,20 @@
     var pages = [];
     function add(id, group, html) {
       if (!pageAllowed(id, group)) return;
-      var sec = SECTION_OF[group || id];
-      pages.push({ id: id, html: html, section: sec == null ? 0 : sec, order: pages.length });
+      var k = group || id;
+      var sec = SECTION_OF[k];
+      var ki = KEY_ORDER[k];
+      pages.push({ id: id, html: html, section: sec == null ? 0 : sec, keyOrder: ki == null ? 99 : ki, order: pages.length });
     }
     add('tokens', null, renderTokens(d.tokens, d.errors));
     add('costs', null, renderCosts(d.tokens));
+    add('limits', null, renderLimits(d.tokens, d.usageLimits));
     var ph = d.posthog;
     if (ph && ph.configured && ph.projects.length) {
+      add('sites', null, renderSitesSummary(ph));
       ph.projects.forEach(function (p) { add('ph-' + p.id, 'analytics', renderProject(p)); });
-    } else {
-      add('ph-none', 'analytics', renderPosthogEmpty(d.errors));
     }
-    if (ph && ph.dashboards) {
+    if (ph && ph.configured && ph.dashboards) {
       var per = mode === 'tv' ? 6 : 4;
       ph.dashboards.forEach(function (db) {
         var tiles = db.tiles || [];
@@ -745,23 +1351,23 @@
         }
       });
     }
-    add('business', null, renderBusiness(d.tickers));
+    if (d.tickers && d.tickers.length) add('business', null, renderBusiness(d.tickers));
     var ig = d.integrations || {};
-    if (ig.searchConsole) {
+    if (ig.searchConsole && ig.searchConsole.configured) {
       var sc = ig.searchConsole;
-      if (!sc.configured) add('search-0', 'search', opsMissing('Search Console', sc, 'Point it at the service account JSON key'));
-      else if (!sc.data) add('search-0', 'search', opsError('Search Console', sc));
+      if (!sc.data) add('search-0', 'search', opsError('Search Console', sc));
       else sc.data.properties.forEach(function (p, i) { add('search-' + i, 'search', renderSearchProperty(p, sc.data.through)); });
     }
-    if (ig.appStore || ig.sparkle) add('apps', null, renderApps(ig));
-    if (ig.release) add('release', null, renderRelease(ig));
-    if (ig.github) add('github', null, ig.github.configured ? renderGithub(ig.github) : opsMissing('GitHub', ig.github, 'A fine-grained token with read access to pull requests and contents'));
+    if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) add('apps', null, renderApps(ig));
+    if (ig.release && ig.release.configured) add('release', null, renderRelease(ig));
+    if (ig.github && ig.github.configured) add('github', null, renderGithub(ig.github));
     if (d.focus) add('focus', null, renderFocus(d.focus));
+    add('needs', null, renderNeedsYou(d.agents, d.settings, d.tokens));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
-    add('macro', null, renderMacro(d.macro));
+    if (d.macro && d.macro.length) add('macro', null, renderMacro(d.macro));
     add('mac', null, renderMac(d));
     if (!pages.length) pages.push({ id: 'tokens', html: renderTokens(d.tokens, d.errors), section: 0, order: 0 });
-    pages.sort(function (a, b) { return (a.section - b.section) || (a.order - b.order); });
+    pages.sort(function (a, b) { return (a.section - b.section) || (a.keyOrder - b.keyOrder) || (a.order - b.order); });
     return pages;
   }
 
@@ -792,7 +1398,11 @@
     renderBadges();
     renderMarquee();
     renderTakeover();
-    if (state.sheet) renderSheet();
+    if (state.sheet) {
+      if (state.detailTile) renderDashTileSheet(state.detailTile);
+      else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else renderSheet();
+    }
   }
 
   function currentSection() {
@@ -856,10 +1466,12 @@
     }
     var n = state.pageIds.length;
     var agentsOn = agentsActive(state.data);
+    var needsOn = needsActive(state.data);
     for (var step = 1; step <= n; step++) {
       var j = (state.page + step) % n;
       var id = state.pageIds[j];
       if (SECTIONS[state.pageSections[j]].id === 'control') continue;
+      if (id === 'needs' && !needsOn) continue;
       if (id === 'agents' && !agentsOn) continue;
       setPage(j);
       return;
@@ -869,8 +1481,9 @@
   function renderBadges() {
     var d = state.data, h = '';
     var c = d && d.agents && d.agents.counts;
-    if (c && c.attention) h += '<span class="pill warn" data-goto="agents">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
-    else if (c && c.working) h += '<span class="pill" data-goto="agents">' + c.working + ' working</span>';
+    if (c && c.attention) h += '<span class="pill warn" data-goto="needs">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
+    else if (c && c.unseen) h += '<span class="pill" data-goto="needs">★ ' + c.unseen + ' unseen</span>';
+    else if (c && c.working) h += '<span class="pill" data-goto="needs">' + c.working + ' working</span>';
     var f = d && d.focus && d.focus.focus;
     if (f && f.shield) h += '<span class="pill focus" data-goto="focus">◑ <span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span></span>';
     $('badges').innerHTML = h;
@@ -910,9 +1523,13 @@
     var h = '<div class="sheet-inner"><div class="sheet-head"><span>Options</span><button class="btn small" data-close-sheet="1">Done</button></div>';
     h += '<div class="sgroup">Screen</div>';
     h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
+    h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
+    h += '<div class="srow"><div class="sl">Luminosity</div><div class="lum-wrap">' +
+      '<input class="lum-slider" type="range" min="15" max="100" step="5" value="' + esc(prefs.brightness) + '" data-pref-range="brightness" aria-label="Screen luminosity" />' +
+      '<span class="lum-val" id="lum-val">' + esc(prefs.brightness) + '%</span></div></div>';
     if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
       h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
-        'On the Mac, double-click "Enable HTTPS.command" and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
+        'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
     }
     if (canFullscreen()) {
       h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
@@ -923,7 +1540,7 @@
     h += '<div class="sgroup">Agent Watcher · every screen</div>';
     h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
     h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
-    h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
+    if (d.focus) h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
     h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
     h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp'], 'agentApp');
     h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
@@ -931,19 +1548,34 @@
     h += '<div class="sgroup">This screen</div>';
     h += toggleRow('Sound when an agent needs you', prefs.sound, 'data-pref="sound"');
     h += toggleRow('Sound when an agent finishes', prefs.soundDone, 'data-pref="soundDone"');
-    h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
+    if (typeof Notification !== 'undefined') {
+      h += toggleRow('Desktop notifications (needs you)', prefs.notify, 'data-pref="notify"', 'Opt-in; click opens the agent card');
+      h += toggleRow('Desktop notifications (finished)', prefs.notifyDone, 'data-pref="notifyDone"');
+    }
+    if (d.tickers && d.tickers.length) h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
     h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
     h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
-    h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
-    if (mode === 'tv') h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
+    if (d.focus) h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
+    if (mode === 'tv' && d.tickers && d.tickers.length) h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
     h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
-    var groups = [['tokens', 'Tokens'], ['costs', 'Costs'], ['analytics', 'Analytics'], ['dashboards', 'Dashboards'], ['business', 'Business'],
-      ['search', 'Search Console'], ['apps', 'Apps'], ['release', 'Release'], ['github', 'GitHub'], ['focus', 'Focus'], ['agents', 'Agents'], ['macro', 'Macro pad'], ['mac', 'Mac']];
+    var ig = d.integrations || {};
+    var phOn = !!(d.posthog && d.posthog.configured);
+    var groups = [['needs', 'Agent deck'], ['limits', 'Limits (5h/7d)'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
+    if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
+    if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
+    if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
+    if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
+    if (ig.release && ig.release.configured) groups.push(['release', 'Release']);
+    if (ig.github && ig.github.configured) groups.push(['github', 'GitHub']);
+    if (d.focus) groups.push(['focus', 'Focus']);
+    if (d.macro && d.macro.length) groups.push(['macro', 'Macro pad']);
+    groups.push(['mac', 'Mac']);
     groups.forEach(function (g) {
       var on = pageAllowed(g[0], g[0]);
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
     });
     h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
+    if (isAdmin()) h += renderPairingOptions();
     var ab = d.about || {};
     if (ab.name) {
       // AGPL-3.0 section 13: people using Spareglass over the network can get its source.
@@ -954,9 +1586,38 @@
     $('sheet').innerHTML = h;
     $('sheet').hidden = false;
   }
+  function renderPairingOptions() {
+    var h = '<div class="sgroup">Paired screens &amp; audit · admin</div>';
+    h += '<div class="srow"><div><div class="sl">Pair a new screen</div><div class="sh">TV gets view-only; desk phone gets act scope</div></div>' +
+      '<div class="schips"><button class="schip" data-pair-create="view|TV board">Pair TV (view)</button>' +
+      '<button class="schip" data-pair-create="act|Desk phone">Pair Phone (act)</button></div></div>';
+    if (state.pairCode && state.pairCode.expiresAt > Date.now()) {
+      h += '<div class="srow"><div><div class="sl">Pairing code: <code>' + esc(state.pairCode.code) + '</code></div>' +
+        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ') · enter this code on the new screen</div></div></div>';
+    }
+    var sc = state.screens && state.screens.screens;
+    if (sc && sc.length) {
+      sc.forEach(function (x) {
+        if (x.revokedAt) return;
+        h += '<div class="srow"><div><div class="sl">' + esc(x.name) + ' <span class="badge">' + esc(x.scope) + '</span></div>' +
+          '<div class="sh">Last seen ' + ago(x.lastSeenAt) + '</div></div>' +
+          '<button class="btn small deny" data-revoke-screen="' + esc(x.id) + '">Revoke</button></div>';
+      });
+    } else {
+      h += '<div class="sh">No paired screens yet. Screens using the host link have admin scope.</div>';
+    }
+    var au = state.screens && state.screens.audit;
+    if (au && au.length) {
+      h += '<div class="sh">Recent audit: ' + au.slice(0, 4).map(function (e) {
+        return esc(e.screenName + ' → ' + e.action + (e.detail ? ' (' + e.detail + ')' : ''));
+      }).join(' · ') + '</div>';
+    }
+    return h;
+  }
   function renderPosthogOptions(d) {
     var ph = d.posthog;
     if (!ph || !ph.configured) return '';
+    if (!pageAllowed('analytics', 'analytics') && !pageAllowed('dashboards', 'dashboards')) return '';
     var h = '<div class="sgroup">PostHog projects · every screen</div>';
     var sel = ph.selectedIds || [];
     if (ph.available && ph.available.length) {
@@ -1048,11 +1709,17 @@
     setTimeout(function () { if (state.sheet) renderSheet(); }, 400);
   }
 
-  function openSheet() { state.sheet = true; renderSheet(); }
-  function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
+  function loadScreens() {
+    if (!isAdmin()) return Promise.resolve();
+    return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () {});
+  }
+  function openSheet() { state.detailTile = null; state.detailGithub = null; state.sheet = true; renderSheet(); loadScreens(); }
+  function openDashTile(key) { state.detailGithub = null; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
+  function openGithubView(view) { state.detailTile = null; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; $('sheet').hidden = true; }
 
   function togglePage(id) {
-    var all = ['tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
     var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);
@@ -1097,6 +1764,13 @@
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(function () { el.hidden = true; }, a.level === 'attention' ? 12000 : 6000);
   }
+  function sendNotification(a) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      var n = new Notification(a.title || 'Spareglass', { body: a.body || '' });
+      n.onclick = function () { window.focus(); goTo('needs'); n.close(); };
+    } catch (e) { /* ignore */ }
+  }
   function onAlert(a) {
     if (!a || Date.now() - a.at > 60000) return;
     toast(a);
@@ -1104,12 +1778,14 @@
     if (a.level === 'attention') {
       if (prefs.sound) tone([660, 880, 660, 880], 0.14, 0.25);
       if (prefs.flash) flash('attention');
-      if (prefs.jump && state.pageIds.indexOf('agents') >= 0 && mode !== 'tv') {
+      if (prefs.notify) sendNotification(a);
+      if (prefs.jump && state.pageIds.indexOf('needs') >= 0 && mode !== 'tv') {
         state.peekUntil = Date.now() + 120000;
-        goTo('agents'); state.pausedUntil = Date.now() + 120000;
+        goTo('needs'); state.pausedUntil = Date.now() + 120000;
         renderTakeover();
       }
     } else if (a.level === 'done') {
+      if (prefs.notifyDone) sendNotification(a);
       if (prefs.soundDone) tone([523, 784], 0.18, 0.18);
     } else if (a.kind === 'ticker') {
       if (prefs.soundTicker) tone([784, 988, 1319], 0.09, 0.15);
@@ -1124,8 +1800,7 @@
     $('clock').textContent = t;
     var tc = $('to-clock'); if (tc) tc.textContent = t;
     $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    var h = now.getHours();
-    document.body.classList.toggle('night', h >= NIGHT_FROM || h < NIGHT_TO);
+    applyLuminosity();
 
     var cds = document.querySelectorAll('[data-countdown]');
     for (var i = 0; i < cds.length; i++) cds[i].textContent = mmss(Number(cds[i].getAttribute('data-countdown')) - Date.now());
@@ -1140,7 +1815,8 @@
     var st = $('status'), txt = $('status-text');
     if (state.failing) {
       st.className = 'offline';
-      txt.textContent = (state.lastOk ? 'Mac offline · last ' + hm(state.lastOk) : 'Mac unreachable') +
+      var who = (state.data && state.data.platform && state.data.platform.name) || 'Server';
+      txt.textContent = (state.lastOk ? who + ' offline · last ' + hm(state.lastOk) : who + ' unreachable') +
         (state.netError ? ' (' + state.netError + ' · ' + (base || location.host) + ')' : '');
     } else if (state.renderError) {
       st.className = 'offline';
@@ -1224,10 +1900,24 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var raw = String($('setup-input').value || '').trim();
+      var err = $('setup-err');
+      if (/^\d{6}$/.test(raw)) {
+        err.hidden = true;
+        fetch((base || '') + '/api/pair/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: raw }),
+        }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Pairing failed'); return j; }); })
+          .then(function (j) {
+            store.set('spareglass.token', j.token);
+            location.replace('/?t=' + encodeURIComponent(j.token) + (mode ? '&mode=' + encodeURIComponent(mode) : ''));
+          })
+          .catch(function (ex) { err.textContent = ex.message; err.hidden = false; });
+        return;
+      }
       var m = raw.match(/[?&]t=([^&#\s]+)/);
       var t = m ? decodeURIComponent(m[1]) : (/^[\w-]{8,64}$/.test(raw) ? raw : '');
-      var err = $('setup-err');
-      if (!t) { err.textContent = 'That link has no ?t= access token in it.'; err.hidden = false; return; }
+      if (!t) { err.textContent = 'Enter a ?t= link or a 6-digit pairing code.'; err.hidden = false; return; }
       var origin = '';
       var o = raw.match(/^(https?:\/\/[^\/?#]+)/);
       if (o && o[1] !== location.origin) origin = o[1];
@@ -1248,12 +1938,15 @@
   }
 
   // ---------- interaction ----------
-  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-agent-open', 'data-agent-dismiss',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
+  var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
+    'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
+    'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
       if (el.getAttribute) for (var i = 0; i < ATTRS.length; i++) if (el.hasAttribute(ATTRS[i])) return { el: el, attr: ATTRS[i], val: el.getAttribute(ATTRS[i]) };
+      if (el.tagName === 'A' && el.getAttribute('href')) return { el: el, attr: 'link' };
       if (el.id === 'takeover' || el.id === 'sheet') return { el: el, attr: el.id };
       el = el.parentNode;
     }
@@ -1292,17 +1985,64 @@
       case 'data-dot': return setPage(Number(v));
       case 'data-goto': $('toast').hidden = true; state.peekUntil = Date.now() + 60000; renderTakeover(); return goTo(v);
       case 'data-macro-page': state.macroPage = Number(v); return render();
+      case 'data-tile-select': state.selectedTile = (state.selectedTile === v ? null : v); return render();
       case 'data-open-sheet': return openSheet();
       case 'data-close-sheet': return closeSheet();
-      case 'data-pref': prefs[v] = !prefs[v]; savePrefs(); if (v === 'keepAwake') keepAwake(); return render();
+      case 'data-dash-tile': return openDashTile(v);
+      case 'data-gh-view': return openGithubView(v);
+      case 'data-pref':
+        prefs[v] = !prefs[v]; savePrefs();
+        if (v === 'keepAwake') keepAwake();
+        if (v === 'nightDim') applyLuminosity();
+        if ((v === 'notify' || v === 'notifyDone') && prefs[v] && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission();
+        }
+        return render();
+      case 'data-pref-value':
+        prefs[parts[0]] = isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]);
+        savePrefs();
+        if (parts[0] === 'brightness') applyLuminosity();
+        return render();
       case 'data-page-toggle': return togglePage(v);
       case 'data-setting': return setSetting(v, !(state.data.settings && state.data.settings[v]));
       case 'data-setting-value': return setSetting(parts[0], isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]));
       case 'data-action': return feedback(t.el, api('/api/action/' + encodeURIComponent(v), 'POST'));
       case 'data-refresh': return feedback(t.el, api('/api/refresh', 'POST'), true);
       case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
+      case 'data-answer-option': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: parts.slice(2).join('|') }));
+      case 'data-answer-send': {
+        var inp = document.querySelector('[data-qinput="' + v + '"]');
+        var txt = inp ? String(inp.value || '').trim() : '';
+        if (!txt) return undefined;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: txt }));
+      }
+      case 'data-pair-create':
+        return api('/api/screens/pair', 'POST', { scope: parts[0], name: parts[1] }).then(function (r) { state.pairCode = r; renderSheet(); });
+      case 'data-revoke-screen':
+        return feedback(t.el, api('/api/screens/' + encodeURIComponent(v) + '/revoke', 'POST').then(function () { return loadScreens(); }));
       case 'data-agent-open': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/open', 'POST', { target: parts[1] }));
       case 'data-agent-dismiss': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/dismiss', 'POST'), true);
+      case 'data-agent-seen': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/seen', 'POST'));
+      case 'data-agent-hide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/hide', 'POST'));
+      case 'data-agent-interrupt': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/interrupt', 'POST'));
+      case 'data-agent-resume': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/resume', 'POST'));
+      case 'data-prompt-send': {
+        var pinp = document.querySelector('[data-pinput="' + v + '"]');
+        var ptxt = pinp ? String(pinp.value || '').trim() : '';
+        if (!ptxt) return undefined;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt', 'POST', { prompt: ptxt }));
+      }
+      case 'data-prompt-cancel': return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt/cancel', 'POST'));
+      case 'data-agent-stop': {
+        if (!state.stopConfirm || state.stopConfirm.id !== v || state.stopConfirm.until <= Date.now()) {
+          state.stopConfirm = { id: v, until: Date.now() + 4000 };
+          render();
+          setTimeout(function () { if (state.stopConfirm && state.stopConfirm.until <= Date.now()) { state.stopConfirm = null; render(); } }, 4100);
+          return undefined;
+        }
+        state.stopConfirm = null;
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/stop', 'POST', { confirm: true }));
+      }
       case 'data-focus-start': state.peekUntil = 0; return feedback(t.el, api('/api/focus/start', 'POST', { minutes: Number(v) }), true);
       case 'data-focus-stop': return feedback(t.el, api('/api/focus/stop', 'POST'), true);
       case 'data-ph-project': return togglePhProject(v);
@@ -1402,7 +2142,11 @@
   function setAwakeMode(m) {
     if (wake.mode === m) return;
     wake.mode = m;
-    if (state.sheet) renderSheet();
+    if (state.sheet) {
+      if (state.detailTile) renderDashTileSheet(state.detailTile);
+      else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else renderSheet();
+    }
   }
   function awakeHint() {
     if (!prefs.keepAwake) return 'Off: the phone locks on its own timer';
@@ -1440,6 +2184,19 @@
     setInterval(rotate, mode === 'tv' ? 5000 : ROTATE_MS);
 
     document.addEventListener('click', onClick);
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute) return;
+    var k = el.getAttribute('data-pref-range');
+    if (!k) return;
+    prefs[k] = Number(el.value) || 100;
+    savePrefs();
+    if (k === 'brightness') {
+      applyLuminosity();
+      var lbl = $('lum-val');
+      if (lbl) lbl.textContent = prefs.brightness + '%';
+    }
+  });
     var arm = function () { if (prefs.keepAwake && wake.mode !== 'wake lock' && (!wake.video || wake.video.paused)) keepAwake(); };
     document.addEventListener('touchend', arm, true);
     document.addEventListener('click', arm, true);

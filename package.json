@@ -1,7 +1,7 @@
 {
   "name": "spareglass",
   "version": "1.1.0",
-  "description": "Ambient dashboard served from your Mac to old phones and TVs: AI agent tokens, costs and sessions, PostHog, revenue tickers, releases, GitHub, and a macro pad.",
+  "description": "Ambient dashboard served from your Mac, PC or Linux box to old phones and TVs: AI agent tokens, costs and sessions, PostHog, revenue tickers, releases, GitHub, and a macro pad.",
   "type": "module",
   "private": true,
   "engines": {
@@ -13,10 +13,11 @@
     "url": "node server.js --urls",
     "test": "node --test test/*.test.js",
     "tizen": "node tizen/build.js",
-    "install-agent": "bash scripts/install-launchd.sh",
-    "uninstall-agent": "bash scripts/uninstall-launchd.sh",
+    "install-agent": "node scripts/install-service.mjs",
+    "uninstall-agent": "node scripts/install-service.mjs --uninstall",
     "install-hooks": "node scripts/install-hooks.mjs",
-    "uninstall-hooks": "node scripts/install-hooks.mjs --uninstall"
+    "uninstall-hooks": "node scripts/install-hooks.mjs --uninstall",
+    "https": "node scripts/enable-https.mjs"
   },
   "license": "AGPL-3.0-only",
   "keywords": [
@@ -27,6 +28,8 @@
     "samsung-tv",
     "tizen",
     "macos",
+    "windows",
+    "linux",
     "macro-pad",
     "agents"
   ],
