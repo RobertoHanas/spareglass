@@ -50,7 +50,7 @@ Then open the printed link on each screen:
 
 - **iPhone:** open it in Safari, Share > Add to Home Screen, and launch it from the icon for full screen.
 - **Android:** open the IP-address link in Chrome. For a real installable app, run `npm run https` and use the `https://` link (needs Tailscale).
-- **Samsung TV:** open the link with `&mode=tv` in the TV's browser, or build the small Tizen app with `npm run tizen`.
+- **Samsung & Smart TVs:** Smart TV browsers (Tizen, WebOS, Bravia, Apple TV, etc.) are auto-detected — just open the printed `http://<LAN-IP>:8787` link and it opens in TV mode automatically (you can still force `&mode=tv` or build the Tizen app with `npm run tizen`).
 
 ### macOS
 
@@ -102,22 +102,24 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 
 | Page | What it does |
 |---|---|
-| **Needs you** | Fixed-slot Optical Lens tile grid showing only working, asking, error, and finished-unseen sessions (5s grace on clear). Each tile displays an original glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
+| **Agent deck** | Fixed-slot Optical Lens tile grid showing active, asking, error, finished-unseen, and recent log sessions (each Antigravity conversation individually). Each tile displays an animated glass-lens activity glyph, perimeter context % ring (orange at 85%+), deterministic per-folder color, subagent badge, and a tap-to-inspect action drawer |
+| **Usage limits** | Rolling **5-hour** and **7-day** usage windows per tool (Claude Code, Codex, Antigravity) with live spend, token counts, reset countdowns, and configurable `usageLimits` caps |
+| **Websites** | At-a-glance pulse on **Now** combining PostHog live visitors, today vs yesterday deltas, and sparklines across your sites |
 | **Agent tokens** | Today, 7 days and a 14-day trend for Claude Code, Codex and Antigravity from their local logs, with a cost estimate per model; Cursor and Grok activity |
 | **Analytics** | PostHog per project: live visitors, today vs yesterday, trend, top pages, key events. Pick projects in Options |
-| **Dashboards** | Any PostHog dashboard (up to 4) as tiles: numbers, trend lines, funnels, breakdowns, SQL tables |
+| **Dashboards** | Any PostHog dashboard (up to 4) labeled with its app/project badge. Tap any insight tile to open a detail sheet with full stats (total, latest, avg, peak, low), funnel step-to-step retention, full breakdowns/tables, and a direct **PostHog ↗** link |
 | **Business** | Tickers for Paddle or Stripe MRR, revenue, signups, diagnostics, replies, anything with a number. They alert when a value goes up |
 | **Focus** | Live Ikuna focus state, Focus Shield countdown, deep work vs goal, context switches, today's timeline. Takes over the whole screen while you're in deep work |
 | **Search Console** | Per property: clicks and impressions over 7 and 28 days, change vs the previous week, average position, daily clicks, top queries |
 | **Apps** | App Store Connect installs and updates (7 days), rating, live version; Sparkle feeds (version, build, publish date); update adoption from PostHog |
 | **Release** | What breaks a release: Developer ID certificate expiry (from the keychain), membership expiry, App Store review status, pending agreements, with days remaining |
-| **GitHub** | Open PRs per repo, PRs waiting for your review, PRs with failing checks, latest release per repo |
+| **GitHub** | Color-coded, clickable KPI tiles (**Open PRs**, **Review**, **Failing**), PR rows with repo pills and direct GitHub links, clickable repo chips to filter open PRs per repo in a detail sheet, and latest releases |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
-| **Agents** | Every Claude Code, Codex, Antigravity, Cursor and Grok session from the last 12 hours, with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission/question answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal jump, crash restore, and admin prompt queue |
+| **Agents** | Dedicated **Agents** section combining the Agent deck, Usage limits (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission/question answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
 | **This machine** | Battery, load, memory, quick actions, screen options |
 
-Pages are grouped into sections (Now, Growth, Business, Ship, Control). Phones rotate through them; the TV shows one section at a time as cards. Every page has an Options button for keeping the screen on, full screen, sounds and which pages that screen shows.
+Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Control**). Phones rotate through them; TVs auto-detect and show one section at a time as cards. Options lets you toggle **Dim at night**, adjust the **15%–100% luminosity slider**, keep the screen awake, go full screen, manage sounds, and pick which active pages that screen shows (unactivated integrations stay hidden).
 
 ## Built for old screens
 

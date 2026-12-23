@@ -47,7 +47,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -266,8 +266,9 @@
 
   // ---------- page: PostHog dashboards ----------
   var TILE_COLORS = ['#7cc4ff', '#5fd39a', '#e7926a', '#b79cff'];
-  function renderDashTile(t) {
-    var h = '<div class="dtile"><div class="dname">' + esc(t.name) + '</div>';
+  function renderDashTile(t, d) {
+    var key = (d ? String(d.projectId || '') + '|' + String(d.id || '') + '|' : '||') + String(t.id || '');
+    var h = '<div class="dtile clickable" role="button" tabindex="0" data-dash-tile="' + esc(key) + '"><div class="dname">' + esc(t.name) + '</div>';
     if (t.kind === 'number') {
       h += '<div class="dval">' + esc(fmt(t.value)) + (t.unit ? '<span class="dunit">' + esc(t.unit) + '</span>' : '') + '</div>';
     } else if (t.kind === 'trend') {
@@ -300,8 +301,8 @@
       h += '</div>';
     } else if (t.kind === 'table') {
       h += '<table class="dtable">';
-      if (t.columns.length) h += '<tr>' + t.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
-      t.rows.slice(0, 4).forEach(function (r) { h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+      if (t.columns.length) h += '<tr>' + t.columns.slice(0, 3).map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+      t.rows.slice(0, 4).forEach(function (r) { h += '<tr>' + r.slice(0, 3).map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
       h += '</table>';
     } else if (t.kind === 'error') {
       h += '<div class="error">' + esc(t.error) + '</div>';
@@ -314,13 +315,115 @@
   }
 
   function renderDashPage(d, tiles, part, parts) {
-    var h = '<div class="card dash"><div class="label">' + esc(d.name) +
+    var appTag = d.projectName ? '<span class="dapp">' + esc(d.projectName) + '</span>' : '';
+    var h = '<div class="card dash"><div class="label">' + appTag + esc(d.name) +
       '<span class="meta">PostHog' + (parts > 1 ? ' · ' + (part + 1) + '/' + parts : '') + '</span></div>';
     if (d.error) return h + '<div class="error">' + esc(d.error) + '</div></div>';
     if (!tiles.length) return h + '<div class="muted">This dashboard has no insights.</div></div>';
     h += '<div class="dgrid">';
-    tiles.forEach(function (t) { h += renderDashTile(t); });
+    tiles.forEach(function (t) { h += renderDashTile(t, d); });
     return h + '</div></div>';
+  }
+
+  function findDashTile(key) {
+    if (!key || !state.data || !state.data.posthog || !state.data.posthog.dashboards) return null;
+    var p = String(key).split('|');
+    var projId = p[0], dashId = p[1], tileId = p[2];
+    var list = state.data.posthog.dashboards;
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      if (String(d.projectId || '') === projId && String(d.id || '') === dashId) {
+        var tiles = d.tiles || [];
+        for (var j = 0; j < tiles.length; j++) {
+          if (String(tiles[j].id || '') === tileId) return { dash: d, tile: tiles[j] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function renderDashTileSheet(key) {
+    var found = findDashTile(key);
+    if (!found) { closeSheet(); return; }
+    var d = found.dash, t = found.tile;
+    var head = (d.projectName ? d.projectName + ' · ' : '') + (d.name || 'PostHog');
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>' + esc(head) + '</span>' +
+      '<div class="sheet-actions">' +
+      (t.url ? '<a class="btn small" href="' + esc(t.url) + '" target="_blank" rel="noopener">PostHog ↗</a>' : '') +
+      '<button class="btn small" data-close-sheet="1">Done</button></div></div>';
+    h += '<div class="detail-title">' + esc(t.name) + '</div>';
+    if (t.description) h += '<div class="detail-desc">' + esc(t.description) + '</div>';
+
+    if (t.kind === 'number') {
+      h += '<div class="detail-big">' + esc(fmt(t.value)) + (t.unit ? '<span>' + esc(t.unit) + '</span>' : '') + '</div>';
+    } else if (t.kind === 'trend') {
+      t.series.forEach(function (s, idx) {
+        var col = TILE_COLORS[idx % 4];
+        var vals = s.data || [];
+        var min = vals.length ? Math.min.apply(null, vals) : 0;
+        var max = vals.length ? Math.max.apply(null, vals) : 0;
+        var avg = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : 0;
+        h += '<div class="detail-series">';
+        if (s.label) h += '<div class="detail-sname" style="color:' + col + '">' + esc(s.label) + '</div>';
+        h += '<div class="detail-stats">' +
+          '<div class="dstat"><b>' + esc(fmt(s.total)) + '</b><span>Total</span></div>' +
+          (s.lastValue != null ? '<div class="dstat"><b>' + esc(fmt(s.lastValue)) + '</b><span>Latest</span></div>' : '') +
+          '<div class="dstat"><b>' + esc(fmt(Math.round(avg * 10) / 10)) + '</b><span>Avg</span></div>' +
+          '<div class="dstat"><b>' + esc(fmt(max)) + '</b><span>Peak</span></div>' +
+          '<div class="dstat"><b>' + esc(fmt(min)) + '</b><span>Low</span></div>' +
+          '</div>';
+        h += spark(vals, col, null, 'detail-spark');
+        if (vals.length) {
+          var labels = s.labels || [];
+          var startIdx = Math.max(0, vals.length - 10);
+          h += '<table class="detail-table"><tr><th>Period</th><th class="num">Value</th></tr>';
+          for (var k = vals.length - 1; k >= startIdx; k--) {
+            var lbl = labels[k] ? labels[k] : ('#' + (k + 1));
+            h += '<tr><td>' + esc(lbl) + '</td><td class="num">' + esc(fmt(vals[k])) + '</td></tr>';
+          }
+          h += '</table>';
+        }
+        h += '</div>';
+      });
+    } else if (t.kind === 'funnel') {
+      var top = (t.steps[0] && t.steps[0].count) || 1;
+      h += '<div class="detail-big">' + Math.round(t.conversion * 1000) / 10 + '%<span>overall conversion</span></div>';
+      h += '<div class="detail-funnel">';
+      t.steps.forEach(function (st, i) {
+        var pctTop = Math.round((st.count / top) * 1000) / 10;
+        var prev = i > 0 ? t.steps[i - 1].count : st.count;
+        var pctPrev = prev ? Math.round((st.count / prev) * 1000) / 10 : 0;
+        h += '<div class="dfrow"><div class="dfhead"><span>' + (i + 1) + '. ' + esc(st.name) + '</span>' +
+          '<b>' + esc(fmt(st.count)) + ' <em>(' + pctTop + '%' + (i > 0 ? ' · ' + pctPrev + '% of prev' : '') + ')</em></b></div>' +
+          '<div class="bar" style="width:' + Math.max(2, st.count / top * 100).toFixed(1) + '%"></div></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'bars') {
+      var maxB = (t.items[0] && t.items[0].value) || 1;
+      var sumB = t.items.reduce(function (a, b) { return a + (b.value || 0); }, 0) || 1;
+      h += '<div class="list">';
+      t.items.forEach(function (it) {
+        var pct = Math.round((it.value / sumB) * 1000) / 10;
+        h += '<div class="item"><span class="name">' + esc(it.label || '(none)') + '</span>' +
+          '<span class="val">' + esc(fmt(it.value)) + ' <em class="muted">(' + pct + '%)</em></span></div>' +
+          '<div class="bar" style="width:' + (it.value / maxB * 100).toFixed(1) + '%"></div>';
+      });
+      h += '</div>';
+    } else if (t.kind === 'table') {
+      h += '<table class="detail-table">';
+      if (t.columns.length) h += '<tr>' + t.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+      t.rows.forEach(function (r) { h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; });
+      h += '</table>';
+    } else if (t.kind === 'error') {
+      h += '<div class="error">' + esc(t.error) + '</div>';
+    } else if (t.kind === 'empty') {
+      h += '<div class="muted">No data in this range.</div>';
+    } else {
+      h += '<div class="muted">This chart type renders in PostHog only. Tap "PostHog ↗" above to view it directly.</div>';
+    }
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
   }
 
   // ---------- pages: ops integrations ----------
@@ -430,31 +533,129 @@
   }
 
   function renderGithub(st) {
-    var h = '<div class="card"><div class="label">GitHub' + (st.data ? '<span class="meta">' + esc(st.data.user) + '</span>' : '') + '</div>';
+    var h = '<div class="card gh-card"><div class="label">GitHub' + (st.data ? '<span class="meta">' + esc(st.data.user) + '</span>' : '') + '</div>';
     if (!st.data) return h + '<div class="error">' + esc(st.error || 'Waiting…') + '</div></div>';
     var g = st.data;
-    h += '<div class="row">' + stat(g.openTotal, 'open PRs') + stat(g.reviewRequests.length, 'review requests') + stat(g.failing.length, 'failing checks') + '</div>';
-    function prs(title, list, cls) {
+    var revN = g.reviewRequests.length;
+    var failN = g.failing.length;
+    h += '<div class="gh-kpis">' +
+      '<button class="gh-kpi" data-gh-view="open"><b>' + esc(fmt(g.openTotal)) + '</b><span>Open PRs</span></button>' +
+      '<button class="gh-kpi' + (revN ? ' warn' : '') + '" data-gh-view="review"><b>' + esc(fmt(revN)) + '</b><span>Review</span></button>' +
+      '<button class="gh-kpi' + (failN ? ' bad' : ' ok') + '" data-gh-view="failing"><b>' + esc(fmt(failN)) + '</b><span>Failing</span></button>' +
+      '</div>';
+
+    function prSection(title, list, viewKey, cls) {
       if (!list.length) return '';
-      var o = '<div class="opsname ' + (cls || '') + '">' + title + '</div><div class="list">';
+      var o = '<div class="gh-sec"><div class="gh-sechead ' + (cls || '') + '"><span>' + esc(title) + '</span>' +
+        '<button class="gh-more" data-gh-view="' + esc(viewKey) + '">' + (list.length > 3 ? 'All ' + list.length + ' ↗' : list.length) + '</button></div>';
       list.slice(0, 3).forEach(function (p) {
-        o += '<div class="item"><span class="name">' + esc(p.repo.split('/')[1]) + '#' + p.number + ' ' + esc(p.title) + '</span><span class="val">' + esc(agoDays(p.updatedAt)) + '</span></div>';
+        var shortRepo = p.repo.split('/')[1] || p.repo;
+        o += '<a class="gh-pr" href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
+          '<span class="gh-repo">' + esc(shortRepo) + '</span>' +
+          '<span class="gh-num">#' + p.number + '</span>' +
+          '<span class="gh-title">' + esc(p.title) + '</span>' +
+          '<span class="gh-age">' + esc(agoDays(p.updatedAt)) + '</span></a>';
       });
       return o + '</div>';
     }
-    h += prs('Needs your review', g.reviewRequests) + prs('Failing checks', g.failing, 'badtxt');
+
+    h += prSection('Needs your review', g.reviewRequests, 'review', 'warntxt');
+    h += prSection('Failing checks', g.failing, 'failing', 'badtxt');
+
     if (g.openByRepo.length) {
-      h += '<div class="opsname">Open PRs by repo</div><div class="chips">';
-      g.openByRepo.slice(0, 8).forEach(function (r) { h += '<span class="chip">' + esc(r.repo.split('/')[1]) + ' <b>' + r.count + '</b></span>'; });
-      h += '</div>';
+      h += '<div class="gh-sec"><div class="gh-sechead"><span>Open PRs by repo</span>' +
+        '<button class="gh-more" data-gh-view="open">All ' + g.openTotal + ' ↗</button></div><div class="chips">';
+      g.openByRepo.slice(0, 8).forEach(function (r) {
+        h += '<button class="chip gh-rchip" data-gh-view="repo|' + esc(r.repo) + '">' + esc(r.repo.split('/')[1]) + ' <b>' + r.count + '</b></button>';
+      });
+      h += '</div></div>';
     }
-    var rel = (g.releases || []).filter(function (r) { return r.tag; }).slice(0, mode === 'tv' ? 6 : 4);
+
+    var rel = (g.releases || []).filter(function (r) { return r.tag; });
     if (rel.length) {
-      h += '<div class="opsname">Latest releases</div><div class="list">';
-      rel.forEach(function (r) { h += '<div class="item"><span class="name">' + esc(r.repo.split('/')[1]) + '</span><span class="val">' + esc(r.tag) + (r.date ? ' · ' + esc(agoDays(r.date)) : '') + '</span></div>'; });
+      h += '<div class="gh-sec"><div class="gh-sechead"><span>Latest releases</span>' +
+        (rel.length > 3 ? '<button class="gh-more" data-gh-view="releases">All ' + rel.length + ' ↗</button>' : '') + '</div>';
+      rel.slice(0, mode === 'tv' ? 5 : 3).forEach(function (r) {
+        var shortRepo = r.repo.split('/')[1] || r.repo;
+        var tag = '<span class="gh-tag">' + esc(r.tag) + '</span>';
+        var inner = '<span class="gh-relname">' + esc(shortRepo) + '</span>' + tag +
+          (r.date ? '<span class="gh-age">' + esc(agoDays(r.date)) + '</span>' : '');
+        h += r.url
+          ? '<a class="gh-rel" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+          : '<div class="gh-rel">' + inner + '</div>';
+      });
       h += '</div>';
     }
     return h + '</div>';
+  }
+
+  function renderGithubSheet(view) {
+    var g = state.data && state.data.integrations && state.data.integrations.github && state.data.integrations.github.data;
+    if (!g) { closeSheet(); return; }
+    var parts = String(view || 'open').split('|');
+    var kind = parts[0], repoFilter = parts[1] || '';
+    var title = 'GitHub';
+    var items = [];
+    var failMap = {}, revMap = {};
+    (g.failing || []).forEach(function (p) { failMap[p.repo + '#' + p.number] = true; });
+    (g.reviewRequests || []).forEach(function (p) { revMap[p.repo + '#' + p.number] = true; });
+
+    if (kind === 'review') { title = 'Needs your review (' + g.reviewRequests.length + ')'; items = g.reviewRequests; }
+    else if (kind === 'failing') { title = 'Failing checks (' + g.failing.length + ')'; items = g.failing; }
+    else if (kind === 'repo') {
+      var shortR = repoFilter.split('/')[1] || repoFilter;
+      items = (g.openPrs || []).filter(function (p) { return p.repo === repoFilter; });
+      title = shortR + ' · ' + items.length + ' open PR' + (items.length === 1 ? '' : 's');
+    } else if (kind === 'releases') {
+      title = 'Latest releases';
+    } else {
+      items = g.openPrs || [];
+      title = 'All open PRs (' + g.openTotal + ')';
+    }
+
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>GitHub · ' + esc(g.user || '') + '</span>' +
+      '<div class="sheet-actions">' +
+      '<a class="btn small" href="https://github.com/pulls" target="_blank" rel="noopener">GitHub ↗</a>' +
+      '<button class="btn small" data-close-sheet="1">Done</button></div></div>';
+    h += '<div class="detail-title">' + esc(title) + '</div>';
+
+    // Quick filter tabs inside the sheet
+    h += '<div class="gh-tabs">' +
+      '<button class="gh-tab' + (kind === 'open' ? ' on' : '') + '" data-gh-view="open">Open (' + g.openTotal + ')</button>' +
+      '<button class="gh-tab' + (kind === 'review' ? ' on' : '') + '" data-gh-view="review">Review (' + g.reviewRequests.length + ')</button>' +
+      '<button class="gh-tab' + (kind === 'failing' ? ' on' : '') + '" data-gh-view="failing">Failing (' + g.failing.length + ')</button>' +
+      '<button class="gh-tab' + (kind === 'releases' ? ' on' : '') + '" data-gh-view="releases">Releases</button>' +
+      '</div>';
+
+    if (kind === 'releases') {
+      var rels = (g.releases || []).filter(function (r) { return r.tag; });
+      if (!rels.length) h += '<div class="muted">No releases or tags found.</div>';
+      rels.forEach(function (r) {
+        var inner = '<span class="gh-relname">' + esc(r.repo) + '</span><span class="gh-tag">' + esc(r.tag) + '</span>' +
+          (r.date ? '<span class="gh-age">' + esc(agoDays(r.date)) + '</span>' : '');
+        h += r.url
+          ? '<a class="gh-rel detail" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+          : '<div class="gh-rel detail">' + inner + '</div>';
+      });
+    } else {
+      if (!items.length) h += '<div class="muted">No pull requests here.</div>';
+      items.forEach(function (p) {
+        var shortRepo = p.repo.split('/')[1] || p.repo;
+        var k = p.repo + '#' + p.number;
+        var badges = '';
+        if (failMap[k]) badges += '<span class="gh-badge bad">failing</span>';
+        if (revMap[k]) badges += '<span class="gh-badge warn">review</span>';
+        h += '<a class="gh-pr detail" href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
+          '<div class="gh-pr-top"><span class="gh-repo">' + esc(shortRepo) + '</span><span class="gh-num">#' + p.number + '</span>' +
+          badges + '<span class="gh-age">' + esc(agoDays(p.updatedAt)) + '</span></div>' +
+          '<div class="gh-pr-full">' + esc(p.title) + '</div>' +
+          (p.author ? '<div class="gh-pr-meta">by ' + esc(p.author) + '</div>' : '') +
+          '</a>';
+      });
+    }
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
   }
 
   // ---------- page: business ----------
@@ -1187,7 +1388,11 @@
     renderBadges();
     renderMarquee();
     renderTakeover();
-    if (state.sheet) renderSheet();
+    if (state.sheet) {
+      if (state.detailTile) renderDashTileSheet(state.detailTile);
+      else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else renderSheet();
+    }
   }
 
   function currentSection() {
@@ -1492,8 +1697,10 @@
     if (!isAdmin()) return Promise.resolve();
     return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () {});
   }
-  function openSheet() { state.sheet = true; renderSheet(); loadScreens(); }
-  function closeSheet() { state.sheet = false; $('sheet').hidden = true; }
+  function openSheet() { state.detailTile = null; state.detailGithub = null; state.sheet = true; renderSheet(); loadScreens(); }
+  function openDashTile(key) { state.detailGithub = null; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
+  function openGithubView(view) { state.detailTile = null; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; $('sheet').hidden = true; }
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
@@ -1718,11 +1925,12 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
       if (el.getAttribute) for (var i = 0; i < ATTRS.length; i++) if (el.hasAttribute(ATTRS[i])) return { el: el, attr: ATTRS[i], val: el.getAttribute(ATTRS[i]) };
+      if (el.tagName === 'A' && el.getAttribute('href')) return { el: el, attr: 'link' };
       if (el.id === 'takeover' || el.id === 'sheet') return { el: el, attr: el.id };
       el = el.parentNode;
     }
@@ -1764,6 +1972,8 @@
       case 'data-tile-select': state.selectedTile = (state.selectedTile === v ? null : v); return render();
       case 'data-open-sheet': return openSheet();
       case 'data-close-sheet': return closeSheet();
+      case 'data-dash-tile': return openDashTile(v);
+      case 'data-gh-view': return openGithubView(v);
       case 'data-pref':
         prefs[v] = !prefs[v]; savePrefs();
         if (v === 'keepAwake') keepAwake();
@@ -1916,7 +2126,11 @@
   function setAwakeMode(m) {
     if (wake.mode === m) return;
     wake.mode = m;
-    if (state.sheet) renderSheet();
+    if (state.sheet) {
+      if (state.detailTile) renderDashTileSheet(state.detailTile);
+      else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else renderSheet();
+    }
   }
   function awakeHint() {
     if (!prefs.keepAwake) return 'Off: the phone locks on its own timer';

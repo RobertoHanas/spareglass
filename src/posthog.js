@@ -152,9 +152,11 @@ export function normalizeResult(query, response) {
     const display = (src.trendsFilter && src.trendsFilter.display) || '';
     const series = (Array.isArray(res) ? res : []).map((s) => {
       const data = (s.data || []).map(numOr0);
+      const rawLabels = Array.isArray(s.days) && s.days.length ? s.days : (Array.isArray(s.labels) ? s.labels : []);
       return {
         label: String(s.label || (s.action && s.action.name) || s.status || ''),
         data: last(data, 30),
+        labels: rawLabels.length ? last(rawLabels.map(String), 30) : [],
         total: s.aggregated_value != null ? numOr0(s.aggregated_value) : (s.count != null ? numOr0(s.count) : data.reduce((a, b) => a + b, 0)),
         lastValue: data.length ? data[data.length - 1] : null,
       };
@@ -162,9 +164,14 @@ export function normalizeResult(query, response) {
     if (!series.length) return { kind: 'empty' };
     if (display === 'BoldNumber') return { kind: 'number', value: series[0].total };
     if (/Pie|BarValue|ActionsTable|WorldMap/.test(display)) {
-      return { kind: 'bars', items: series.map((s) => ({ label: s.label, value: s.total })).sort((a, b) => b.value - a.value).slice(0, 6) };
+      return { kind: 'bars', items: series.map((s) => ({ label: s.label, value: s.total })).sort((a, b) => b.value - a.value).slice(0, 10) };
     }
-    return { kind: 'trend', series: series.slice(0, 4).map((s) => ({ label: s.label, data: s.data, total: s.total, lastValue: s.lastValue })) };
+    return {
+      kind: 'trend',
+      series: series.slice(0, 4).map((s) => (s.labels.length
+        ? { label: s.label, data: s.data, labels: s.labels, total: s.total, lastValue: s.lastValue }
+        : { label: s.label, data: s.data, total: s.total, lastValue: s.lastValue })),
+    };
   }
 
   if (kind === 'FunnelsQuery') {
@@ -196,7 +203,7 @@ export function normalizeResult(query, response) {
         }) };
       }
     }
-    return { kind: 'table', columns: columns.slice(0, 3).map(String), rows: rows.slice(0, 5).map((r) => r.slice(0, 3).map((c) => (c == null ? '' : String(c)))) };
+    return { kind: 'table', columns: columns.slice(0, 3).map(String), rows: rows.slice(0, 10).map((r) => r.slice(0, 3).map((c) => (c == null ? '' : String(c)))) };
   }
 
   return { kind: 'other' };
@@ -249,7 +256,12 @@ export async function loadDashboard(cfg, projectId, dashboardId, { fetchImpl = f
   const base = `${cfg.host}/project/${projectId}`;
   const out = await mapLimit(tiles, 3, async (t) => {
     const ins = t.insight;
-    const tile = { id: String(t.id), name: ins.name || ins.derived_name || 'Untitled insight', url: `${base}/insights/${ins.short_id}` };
+    const tile = {
+      id: String(t.id),
+      name: ins.name || ins.derived_name || 'Untitled insight',
+      description: ins.description || '',
+      url: `${base}/insights/${ins.short_id}`,
+    };
     try {
       const payload = queryPayload(ins.query);
       if (!payload) return { ...tile, kind: 'other' };
@@ -316,11 +328,16 @@ export class PosthogService {
     if (!this.configured()) return { configured: false, projects: [], available: [], dashboards: [] };
     const available = await this.projects();
     const chosen = selectProjects(available, this.cfg.projects, this.settings().posthogProjects);
+    const projectNames = new Map(available.map((p) => [String(p.id), p.name]));
+    for (const p of (this.cfg.projects || [])) {
+      if (p && p.id != null && p.name) projectNames.set(String(p.id), p.name);
+    }
     const opts = { fetchImpl: this.fetchImpl, now: this.now(), days: this.days };
     const [projects, dashboards] = await Promise.all([
       Promise.all(chosen.map((p) => fetchProject(this.cfg, p, opts).catch((err) => ({ id: p.id, name: p.name, error: err.message })))),
       Promise.all(this.selectedDashboards().map((d) => loadDashboard(this.cfg, d.project, d.id, { fetchImpl: this.fetchImpl })
-        .catch((err) => ({ projectId: d.project, id: d.id, name: 'Dashboard', error: err.message, tiles: [] })))),
+        .then((res) => ({ ...res, projectName: projectNames.get(String(d.project)) || '' }))
+        .catch((err) => ({ projectId: d.project, projectName: projectNames.get(String(d.project)) || '', id: d.id, name: 'Dashboard', error: err.message, tiles: [] })))),
     ]);
     return {
       configured: true,

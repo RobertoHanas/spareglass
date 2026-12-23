@@ -340,6 +340,7 @@ export async function collectGithub(cfg, { env, fetchImpl = fetch }) {
     user,
     openTotal: open.length,
     openByRepo: Object.entries(byRepo).map(([repo, count]) => ({ repo, count })).sort((a, b) => b.count - a.count),
+    openPrs: open.map(pr),
     reviewRequests: review.map(pr),
     failing: failing.map(pr),
     releases,
