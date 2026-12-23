@@ -61,12 +61,19 @@ const MEDIA = (verb) => 'if application "Spotify" is running then\ntell applicat
   '\nelse\ntell application "Music" to ' + verb + '\nend if';
 
 export const DEFAULT_ACTIONS = [
-  { id: 'play-pause', label: 'Play / Pause', type: 'exec', cmd: 'osascript', args: ['-e', MEDIA('playpause')] },
-  { id: 'vol-down', label: 'Vol −', type: 'exec', cmd: 'osascript',
+  { id: 'play-pause', label: 'Play / Pause', color: 'green', type: 'exec', cmd: 'osascript', args: ['-e', MEDIA('playpause')] },
+  { id: 'vol-down', label: 'Vol −', color: 'blue', type: 'exec', cmd: 'osascript',
     args: ['-e', 'set volume output volume ((output volume of (get volume settings)) - 10)'] },
-  { id: 'vol-up', label: 'Vol +', type: 'exec', cmd: 'osascript',
+  { id: 'vol-mute', label: 'Mute', color: 'amber', type: 'exec', cmd: 'osascript',
+    args: ['-e', 'set volume output muted (not (output muted of (get volume settings)))'] },
+  { id: 'vol-up', label: 'Vol +', color: 'blue', type: 'exec', cmd: 'osascript',
     args: ['-e', 'set volume output volume ((output volume of (get volume settings)) + 10)'] },
-  { id: 'display-sleep', label: 'Sleep display', type: 'exec', cmd: 'pmset', args: ['displaysleepnow'] },
+  { id: 'bright-down', label: 'Dim Mac', color: 'gray', type: 'exec', cmd: 'osascript',
+    args: ['-e', 'tell application "System Events" to key code 145'] },
+  { id: 'bright-up', label: 'Brighter', color: 'gray', type: 'exec', cmd: 'osascript',
+    args: ['-e', 'tell application "System Events" to key code 144'] },
+  { id: 'lock-screen', label: 'Lock screen', color: 'violet', type: 'keys', key: 'q', modifiers: ['command', 'control'] },
+  { id: 'display-sleep', label: 'Sleep display', color: 'red', type: 'exec', cmd: 'pmset', args: ['displaysleepnow'] },
 ];
 
 // Macro pad pages. `color` is one of: blue, green, amber, red, violet, gray.

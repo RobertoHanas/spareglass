@@ -1199,9 +1199,10 @@
     h += '</div><div class="pad">';
     pages[state.macroPage].buttons.forEach(function (b) {
       var note = b.unsupported ? '<span class="knote">' + esc(b.unsupported) + '</span>' : '';
+      var ico = ctrlSvg(b.id) || (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '');
       h += '<button class="key ' + esc(b.color || '') + (b.unsupported ? ' off' : '') + '"' +
         (b.unsupported ? ' disabled title="' + esc(b.unsupported) + '"' : '') + ' data-action="' + esc(b.id) + '">' +
-        (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '') +
+        ico +
         '<span class="klabel">' + esc(b.label) + note + '</span></button>';
     });
     return h + '</div></div>';
@@ -1322,27 +1323,71 @@
   }
 
   // ---------- page: mac ----------
+  function ctrlSvg(id) {
+    var s = '<svg class="csvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
+    var map = {
+      'play-pause': '<polygon points="5 4 14 12 5 20 5 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="20" y1="5" x2="20" y2="19"/>',
+      'm-play': '<polygon points="5 4 14 12 5 20 5 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="20" y1="5" x2="20" y2="19"/>',
+      'm-prev': '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
+      'm-next': '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+      'vol-down': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
+      'm-vdown': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
+      'vol-up': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/>',
+      'm-vup': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/>',
+      'vol-mute': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      'm-mute': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      'bright-down': '<circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/><line x1="3" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21" y2="12"/>',
+      'bright-up': '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.3" y2="6.3"/><line x1="17.7" y1="17.7" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.3" y2="17.7"/><line x1="17.7" y1="6.3" x2="19.1" y2="4.9"/>',
+      'lock-screen': '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+      'm-lock': '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+      'display-sleep': '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
+      'm-sleep': '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
+      'm-shot': '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+      'm-mission': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+      'm-term': '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+      'm-chrome': '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="21.2" y1="8" x2="12" y2="8"/><line x1="3.9" y1="6.1" x2="8.5" y2="14"/><line x1="10.9" y1="21.9" x2="15.5" y2="14"/>',
+      'refresh': '<polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/>',
+      'options': '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    };
+    return map[id] ? s + map[id] + '</svg>' : '';
+  }
+
   function renderMac(d) {
     var s = d.system || {};
-    var h = '<div class="card"><div class="label">' + esc(s.host || 'This machine') +
-      (s.platform ? ' · ' + esc(s.platform) : '') + '</div>';
     var b = s.battery;
-    h += '<div class="hero"><span class="big">' + (b ? b.percent + '%' : 'AC') + '</span><span class="unit">' +
-      (b ? (b.charging ? 'charging' : 'on battery') : 'power') + '</span></div>';
     var up = s.uptimeSec || 0;
-    h += '<div class="row">' +
-      stat(s.load != null ? s.load.toFixed(1) + ' / ' + s.cpus : '-', 'load') +
-      stat(s.memUsedPct != null ? s.memUsedPct + '%' : '-', 'memory') +
-      stat(Math.floor(up / 86400) + 'd ' + Math.floor((up % 86400) / 3600) + 'h', 'uptime') +
-      stat(d.generatedAt ? hm(d.generatedAt) : '-', 'data at') + '</div>';
-    h += '<div class="actions">';
+    var loadPct = (s.load != null && s.cpus) ? Math.min(100, Math.round(s.load / s.cpus * 100)) : null;
+    var memPct = s.memUsedPct != null ? Math.min(100, Math.round(s.memUsedPct)) : null;
+    var batPct = b ? Math.min(100, Math.round(b.percent)) : 100;
+    var batCol = !b ? 'var(--accent)' : (b.charging ? 'var(--good)' : (batPct <= 20 ? 'var(--bad)' : (batPct <= 40 ? 'var(--warn)' : 'var(--good)')));
+    var memCol = memPct != null && memPct >= 90 ? 'var(--warn)' : 'var(--accent)';
+    var loadCol = loadPct != null && loadPct >= 80 ? 'var(--warn)' : 'var(--good)';
+
+    var h = '<div class="card mac-card"><div class="label">' + esc(s.host || 'This machine') +
+      (s.platform ? '<span class="meta">' + esc(s.platform) + ' · up ' + Math.floor(up / 86400) + 'd ' + Math.floor((up % 86400) / 3600) + 'h</span>' : '') + '</div>';
+
+    h += '<div class="mac-meters">';
+    h += '<div class="mmeter"><div class="mmhead"><span>Power</span><b>' + (b ? batPct + '%' + (b.charging ? ' ⚡' : '') : 'AC') + '</b></div>' +
+      '<div class="mmtrack"><div class="mmfill" style="width:' + batPct + '%;background:' + batCol + '"></div></div></div>';
+    h += '<div class="mmeter"><div class="mmhead"><span>CPU Load</span><b>' + (s.load != null ? s.load.toFixed(1) + ' / ' + s.cpus : '–') + '</b></div>' +
+      '<div class="mmtrack"><div class="mmfill" style="width:' + (loadPct != null ? loadPct : 0) + '%;background:' + loadCol + '"></div></div></div>';
+    h += '<div class="mmeter"><div class="mmhead"><span>Memory</span><b>' + (memPct != null ? memPct + '%' : '–') + '</b></div>' +
+      '<div class="mmtrack"><div class="mmfill" style="width:' + (memPct != null ? memPct : 0) + '%;background:' + memCol + '"></div></div></div>';
+    h += '</div>';
+
+    h += '<div class="mac-grid">';
     (d.actions || []).forEach(function (a) {
-      h += a.unsupported
-        ? '<button class="btn off" disabled title="' + esc(a.unsupported) + '">' + esc(a.label) + '</button>'
-        : '<button class="btn" data-action="' + esc(a.id) + '">' + esc(a.label) + '</button>';
+      var ico = ctrlSvg(a.id) || (a.icon ? '<span class="kicon">' + esc(a.icon) + '</span>' : '');
+      var col = a.color ? ' ' + esc(a.color) : '';
+      var note = a.unsupported ? '<span class="knote">' + esc(a.unsupported) + '</span>' : '';
+      h += '<button class="key mac-key' + col + (a.unsupported ? ' off' : '') + '"' +
+        (a.unsupported ? ' disabled title="' + esc(a.unsupported) + '"' : ' data-action="' + esc(a.id) + '"') + '>' +
+        ico + '<span class="klabel">' + esc(a.label) + note + '</span></button>';
     });
-    h += '<button class="btn" data-refresh="1">Refresh now</button><button class="btn" data-open-sheet="1">Screen options</button></div>';
-    return h + '</div>';
+    h += '<button class="key mac-key blue" data-refresh="1">' + ctrlSvg('refresh') + '<span class="klabel">Refresh now</span></button>';
+    h += '<button class="key mac-key gray" data-open-sheet="1">' + ctrlSvg('options') + '<span class="klabel">Screen options</span></button>';
+    h += '</div></div>';
+    return h;
   }
 
   // ---------- page registry ----------
@@ -1353,7 +1398,7 @@
   }
   function pageAllowed(id, group) {
     var list = allowedList();
-    if (!list) return !(mode === 'tv' && id === 'macro');
+    if (!list) return true;
     return list.indexOf(id) >= 0 || (group && list.indexOf(group) >= 0);
   }
 

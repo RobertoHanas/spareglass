@@ -68,6 +68,8 @@ export function createActions(defs = [], { run = execFileP, fetchImpl = fetch, c
     list() {
       return [...map.values()].filter((d) => !d.macroOnly).map((d) => {
         const out = { id: asString(d.id), label: d.label || d.id };
+        if (d.icon) out.icon = d.icon;
+        if (d.color) out.color = d.color;
         const note = actionNote(d, plat);
         if (note) out.unsupported = note;
         return out;
