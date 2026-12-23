@@ -572,6 +572,13 @@ body.tv .csvg { width: 28px; height: 28px; margin-bottom: 8px; }
 .mmfill { height: 100%; border-radius: 3px; transition: width .3s ease; }
 .mac-grid { display: flex; flex-wrap: wrap; margin: -5px; flex: 1 1 auto; align-content: flex-start; }
 .mac-key { flex: 1 1 28%; min-width: 100px; min-height: 76px; margin: 5px; }
+.mac-key.live-on.red { border-color: rgba(255,115,115,.65); background: rgba(255,115,115,.16); color: var(--bad); }
+.mac-key.live-on.amber { border-color: rgba(255,200,97,.65); background: rgba(255,200,97,.15); color: var(--warn); }
+.tab-add { margin-left: auto; color: var(--accent) !important; border: 1px solid rgba(124,196,255,.35) !important; }
+.kinit { font-size: 20px; font-weight: 500; opacity: .85; }
+.app-search { width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: inherit; font-size: 14px; padding: 9px 12px; margin-bottom: 12px; outline: none; }
+.app-search:focus { border-color: var(--accent); }
+.app-chips { max-height: 55vh; overflow-y: auto; }
 body.tv .mmhead { font-size: 14px; }
 body.tv .mmhead b { font-size: 18px; }
 body.tv .mac-key { flex: 1 1 18%; min-width: 130px; min-height: 98px; }

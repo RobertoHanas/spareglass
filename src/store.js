@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS = {
   editorApp: 'Antigravity', // "Editor" opens the session's folder in this app
   posthogProjects: null,  // null = use config.json, else list of project ids to show
   posthogDashboards: null, // null = use config.json, else [{project, id}] (max 4)
+  pinnedApps: null,       // null = use Macro pad Apps page, else list of macOS app names (max 24)
 };
 
 const RULES = {
@@ -69,6 +70,17 @@ export function validateSettings(patch) {
     else if (Array.isArray(v)) {
       out.posthogDashboards = v.filter((d) => d && /^\d+$/.test(String(d.project)) && /^\d+$/.test(String(d.id)))
         .slice(0, 4).map((d) => ({ project: String(d.project), id: String(d.id) }));
+    }
+  }
+  if ('pinnedApps' in patch) {
+    const v = patch.pinnedApps;
+    if (v === null) out.pinnedApps = null;
+    else if (Array.isArray(v)) {
+      const seen = new Set();
+      out.pinnedApps = v
+        .map((x) => String(x || '').trim())
+        .filter((x) => x && x.length <= 80 && !/[\\/\0]/.test(x) && !seen.has(x) && seen.add(x))
+        .slice(0, 24);
     }
   }
   return out;

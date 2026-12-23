@@ -60,7 +60,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -1188,24 +1188,92 @@
   }
 
   // ---------- page: macro ----------
+  function appGlyph(name) {
+    var n = String(name || '').toLowerCase();
+    if (/iterm|terminal/.test(n)) return { icon: ctrlSvg('m-term'), color: 'gray' };
+    if (/chrome|safari|firefox|arc|opera|tor/.test(n)) return { icon: ctrlSvg('m-chrome'), color: 'blue' };
+    if (/spotify|music|vlc/.test(n)) return { icon: ctrlSvg('play-pause'), color: 'green' };
+    if (/activity monitor/.test(n)) return { icon: ctrlSvg('activity-monitor'), color: 'blue' };
+    if (/claude/.test(n)) return { icon: '<span class="kicon">✳</span>', color: 'amber' };
+    if (/antigravity/.test(n)) return { icon: '<span class="kicon">△</span>', color: 'blue' };
+    if (/cursor|code|zed|xcode/.test(n)) return { icon: '<span class="kicon">&lt;/&gt;</span>', color: 'violet' };
+    if (/figma|blender|pencil/.test(n)) return { icon: '<span class="kicon">◈</span>', color: 'violet' };
+    if (/slack|whatsapp|telegram|zoom|messages|mail/.test(n)) return { icon: '<span class="kicon">◎</span>', color: 'green' };
+    if (/obsidian|notes|pages|clickup/.test(n)) return { icon: '<span class="kicon">▤</span>', color: 'amber' };
+    if (/docker|postman|github/.test(n)) return { icon: '<span class="kicon">⬡</span>', color: 'blue' };
+    if (/ikuna/.test(n)) return { icon: '<span class="kicon">◑</span>', color: 'blue' };
+    var ch = String(name || '?').trim().charAt(0).toUpperCase() || '?';
+    return { icon: '<span class="kicon kinit">' + esc(ch) + '</span>', color: '' };
+  }
+
   function renderMacro(pages) {
     pages = pages || [];
-    if (!pages.length) return '<div class="card"><div class="label">Macro pad</div><div class="muted">Add macro pages in config.json.</div></div>';
+    var s = (state.data && state.data.settings) || {};
+    var pinned = Array.isArray(s.pinnedApps) ? s.pinnedApps : null;
+    var isMac = state.data && state.data.system && state.data.system.platformId === 'darwin';
+    if (!pages.length && !pinned) return '<div class="card"><div class="label">Macro pad</div><div class="muted">Add macro pages in config.json.</div></div>';
     if (state.macroPage >= pages.length) state.macroPage = 0;
+    var cur = pages[state.macroPage];
+    var isAppsPage = cur && /^apps$/i.test(cur.name || '');
     var h = '<div class="card macro"><div class="tabs">';
     pages.forEach(function (p, i) {
       h += '<button class="tab' + (i === state.macroPage ? ' on' : '') + '" data-macro-page="' + i + '">' + esc(p.name) + '</button>';
     });
+    if (isAppsPage && isMac && isAdmin()) {
+      h += '<button class="tab tab-add" data-open-apps="1" title="Customize pinned Mac apps">+ Apps</button>';
+    }
     h += '</div><div class="pad">';
-    pages[state.macroPage].buttons.forEach(function (b) {
-      var note = b.unsupported ? '<span class="knote">' + esc(b.unsupported) + '</span>' : '';
-      var ico = ctrlSvg(b.id) || (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '');
-      h += '<button class="key ' + esc(b.color || '') + (b.unsupported ? ' off' : '') + '"' +
-        (b.unsupported ? ' disabled title="' + esc(b.unsupported) + '"' : '') + ' data-action="' + esc(b.id) + '">' +
-        ico +
-        '<span class="klabel">' + esc(b.label) + note + '</span></button>';
-    });
+    if (isAppsPage && pinned && pinned.length) {
+      pinned.forEach(function (appName) {
+        var g = appGlyph(appName);
+        h += '<button class="key ' + g.color + '" data-open-app="' + esc(appName) + '">' +
+          g.icon + '<span class="klabel">' + esc(appName) + '</span></button>';
+      });
+    } else if (cur) {
+      cur.buttons.forEach(function (b) {
+        var note = b.unsupported ? '<span class="knote">' + esc(b.unsupported) + '</span>' : '';
+        var ico = ctrlSvg(b.id) || (b.icon ? '<span class="kicon">' + esc(b.icon) + '</span>' : '');
+        h += '<button class="key ' + esc(b.color || '') + (b.unsupported ? ' off' : '') + '"' +
+          (b.unsupported ? ' disabled title="' + esc(b.unsupported) + '"' : '') + ' data-action="' + esc(b.id) + '">' +
+          ico +
+          '<span class="klabel">' + esc(b.label) + note + '</span></button>';
+      });
+    }
     return h + '</div></div>';
+  }
+
+  function renderAppPickerSheet() {
+    var s = (state.data && state.data.settings) || {};
+    var pinned = Array.isArray(s.pinnedApps) ? s.pinnedApps : [];
+    var pinnedMap = {};
+    pinned.forEach(function (a) { pinnedMap[a] = true; });
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>App Launcher · Customize</span>' +
+      '<div class="sheet-actions">' +
+      (pinned.length ? '<button class="btn small" data-app-reset="1">Reset default</button>' : '') +
+      '<button class="btn small" data-close-sheet="1">Done</button></div></div>';
+    h += '<div class="sh" style="margin-bottom:10px">Tap any installed Mac app to pin or unpin it on the <b>Apps</b> tab (' + pinned.length + ' / 24 pinned).</div>';
+    h += '<input class="app-search" type="search" placeholder="Filter installed apps…" value="' + esc(state.appFilter || '') + '" data-app-filter="1" />';
+    if (state.installedApps === null) {
+      h += '<div class="muted" style="margin-top:12px">Scanning /Applications…</div>';
+    } else if (!state.installedApps.length) {
+      h += '<div class="muted" style="margin-top:12px">No installed apps found (macOS only).</div>';
+    } else {
+      var q = String(state.appFilter || '').toLowerCase().trim();
+      var list = state.installedApps.filter(function (a) { return !q || a.toLowerCase().indexOf(q) >= 0; });
+      list.sort(function (a, b) {
+        var pa = pinnedMap[a] ? 0 : 1, pb = pinnedMap[b] ? 0 : 1;
+        return (pa - pb) || a.localeCompare(b);
+      });
+      h += '<div class="schips app-chips">';
+      list.forEach(function (a) {
+        h += '<button class="schip' + (pinnedMap[a] ? ' on' : '') + '" data-app-toggle="' + esc(a) + '">' + esc(a) + '</button>';
+      });
+      if (!list.length) h += '<div class="muted">No apps match "' + esc(q) + '".</div>';
+      h += '</div>';
+    }
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
   }
 
   // ---------- page: focus ----------
@@ -1336,6 +1404,11 @@
       'm-vup': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/>',
       'vol-mute': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
       'm-mute': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      'mic-on': '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+      'mic-mute': '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+      'caffeine': '<path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>',
+      'dark-mode': '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/>',
+      'activity-monitor': '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
       'bright-down': '<circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/><line x1="3" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21" y2="12"/>',
       'bright-up': '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.3" y2="6.3"/><line x1="17.7" y1="17.7" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.3" y2="17.7"/><line x1="17.7" y1="6.3" x2="19.1" y2="4.9"/>',
       'lock-screen': '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -1376,13 +1449,26 @@
     h += '</div>';
 
     h += '<div class="mac-grid">';
+    var aud = s.audio || null;
     (d.actions || []).forEach(function (a) {
-      var ico = ctrlSvg(a.id) || (a.icon ? '<span class="kicon">' + esc(a.icon) + '</span>' : '');
+      var label = a.label;
       var col = a.color ? ' ' + esc(a.color) : '';
+      var activeCls = '';
+      var iconId = a.id;
+      if (a.id === 'mic-mute' && aud) {
+        if (aud.micMuted) { label = 'Mic OFF'; col = ' red'; activeCls = ' live-on'; iconId = 'mic-mute'; }
+        else { label = 'Mic ON'; col = ' green'; iconId = 'mic-on'; }
+      } else if (a.id === 'vol-mute' && aud) {
+        if (aud.outputMuted) { label = 'Muted'; col = ' amber'; activeCls = ' live-on'; }
+        else if (aud.outputVolume != null) { label = 'Vol ' + aud.outputVolume + '%'; }
+      } else if (a.id === 'caffeine') {
+        if (s.caffeine) { label = 'Awake ON'; col = ' amber'; activeCls = ' live-on'; }
+      }
+      var ico = ctrlSvg(iconId) || (a.icon ? '<span class="kicon">' + esc(a.icon) + '</span>' : '');
       var note = a.unsupported ? '<span class="knote">' + esc(a.unsupported) + '</span>' : '';
-      h += '<button class="key mac-key' + col + (a.unsupported ? ' off' : '') + '"' +
+      h += '<button class="key mac-key' + col + activeCls + (a.unsupported ? ' off' : '') + '"' +
         (a.unsupported ? ' disabled title="' + esc(a.unsupported) + '"' : ' data-action="' + esc(a.id) + '"') + '>' +
-        ico + '<span class="klabel">' + esc(a.label) + note + '</span></button>';
+        ico + '<span class="klabel">' + esc(label) + note + '</span></button>';
     });
     h += '<button class="key mac-key blue" data-refresh="1">' + ctrlSvg('refresh') + '<span class="klabel">Refresh now</span></button>';
     h += '<button class="key mac-key gray" data-open-sheet="1">' + ctrlSvg('options') + '<span class="klabel">Screen options</span></button>';
@@ -1479,6 +1565,7 @@
     if (state.sheet) {
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else if (state.appPicker) renderAppPickerSheet();
       else renderSheet();
     }
   }
@@ -1794,10 +1881,21 @@
     if (!isAdmin()) return Promise.resolve();
     return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () { });
   }
-  function openSheet() { state.detailTile = null; state.detailGithub = null; state.sheet = true; renderSheet(); loadScreens(); }
-  function openDashTile(key) { state.detailGithub = null; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
-  function openGithubView(view) { state.detailTile = null; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
-  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; $('sheet').hidden = true; }
+  function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.sheet = true; renderSheet(); loadScreens(); }
+  function openDashTile(key) { state.detailGithub = null; state.appPicker = false; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
+  function openGithubView(view) { state.detailTile = null; state.appPicker = false; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function openAppPicker() {
+    state.detailTile = null; state.detailGithub = null; state.appPicker = true; state.appFilter = ''; state.sheet = true;
+    renderAppPickerSheet();
+    api('/api/apps').then(function (r) {
+      state.installedApps = (r && r.apps) ? r.apps : [];
+      if (state.sheet && state.appPicker) renderAppPickerSheet();
+    }).catch(function () {
+      state.installedApps = [];
+      if (state.sheet && state.appPicker) renderAppPickerSheet();
+    });
+  }
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
@@ -2022,7 +2120,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2071,6 +2169,17 @@
       case 'data-close-sheet': return closeSheet();
       case 'data-dash-tile': return openDashTile(v);
       case 'data-gh-view': return openGithubView(v);
+      case 'data-open-apps': return openAppPicker();
+      case 'data-open-app': return feedback(t.el, api('/api/apps/open', 'POST', { name: v }));
+      case 'data-app-reset': return setSetting('pinnedApps', null).then(function () { if (state.sheet && state.appPicker) renderAppPickerSheet(); });
+      case 'data-app-toggle': {
+        var curApps = (state.data && state.data.settings && Array.isArray(state.data.settings.pinnedApps))
+          ? state.data.settings.pinnedApps.slice() : [];
+        var idx = curApps.indexOf(v);
+        if (idx >= 0) curApps.splice(idx, 1);
+        else if (curApps.length < 24) curApps.push(v);
+        return setSetting('pinnedApps', curApps).then(function () { if (state.sheet && state.appPicker) renderAppPickerSheet(); });
+      }
       case 'data-pref':
         prefs[v] = !prefs[v]; savePrefs();
         if (v === 'keepAwake') keepAwake();
@@ -2226,6 +2335,7 @@
     if (state.sheet) {
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+      else if (state.appPicker) renderAppPickerSheet();
       else renderSheet();
     }
   }
@@ -2268,6 +2378,26 @@
     document.addEventListener('input', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) return;
+      if (el.getAttribute('data-app-filter')) {
+        state.appFilter = el.value || '';
+        var chipsEl = document.querySelector('#sheet .app-chips');
+        if (chipsEl && Array.isArray(state.installedApps)) {
+          var s = (state.data && state.data.settings) || {};
+          var pinned = Array.isArray(s.pinnedApps) ? s.pinnedApps : [];
+          var pinnedMap = {};
+          pinned.forEach(function (a) { pinnedMap[a] = true; });
+          var q = state.appFilter.toLowerCase().trim();
+          var list = state.installedApps.filter(function (a) { return !q || a.toLowerCase().indexOf(q) >= 0; });
+          list.sort(function (a, b) {
+            var pa = pinnedMap[a] ? 0 : 1, pb = pinnedMap[b] ? 0 : 1;
+            return (pa - pb) || a.localeCompare(b);
+          });
+          chipsEl.innerHTML = list.length
+            ? list.map(function (a) { return '<button class="schip' + (pinnedMap[a] ? ' on' : '') + '" data-app-toggle="' + esc(a) + '">' + esc(a) + '</button>'; }).join('')
+            : '<div class="muted">No apps match "' + esc(q) + '".</div>';
+        }
+        return;
+      }
       var k = el.getAttribute('data-pref-range');
       if (!k) return;
       prefs[k] = Number(el.value) || 100;

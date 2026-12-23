@@ -116,8 +116,8 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Budget** | Estimated API cost per tool over 5 hours and 7 days against caps you set yourself (`budgets` in `config.json`). These are not your provider's usage limits |
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
 | **Agents** | Dedicated **Agents** section combining the Agent deck, Budget (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
-| **Macro pad** | Pages of big buttons that run things on the Mac: Focus Shield, media, apps, keystrokes, Shortcuts, webhooks |
-| **This machine** | Battery, load, memory, quick actions, screen options |
+| **Macro pad** | Pages of big icon buttons (Focus, Media, Apps, Mac) — including a built-in **+ Apps** picker on macOS that scans `/Applications` so any user can pin/unpin up to 24 installed Mac apps right from the UI without editing JSON |
+| **This machine** | Live Power, CPU Load, and Memory meters plus icon control tiles with live state: **Mic ON/OFF**, **Speaker Volume % / Muted**, **Keep Awake (Caffeine)**, **Play/Pause**, **Dark/Light Mode**, **Brightness**, **Activity Monitor**, **Lock screen**, **Sleep display**, and **Screen options** |
 
 Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Control**). Phones rotate through them; TVs auto-detect and show one section at a time as cards. Options lets you toggle **Dim at night**, adjust the **15%–100% luminosity slider**, keep the screen awake, go full screen, manage sounds, and pick which active pages that screen shows (unactivated integrations stay hidden).
 

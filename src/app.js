@@ -3,12 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { UsageCollector } from './usage.js';
 import { PosthogService } from './posthog.js';
-import { collectSystem } from './system.js';
+import { collectSystem, listInstalledApps } from './system.js';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -229,6 +229,17 @@ export function createApp(config, deps = {}) {
     custom: {
       focus: async (def) => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.arm(def.minutes); await refreshFocus(); },
       'focus-cancel': async () => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.cancel(); await refreshFocus(); },
+      caffeine: async () => {
+        if (plat.family !== 'darwin') throw Object.assign(new Error('macOS only'), { status: 501 });
+        let running = false;
+        try { await run('pgrep', ['-x', 'caffeinate'], { timeout: 1500 }); running = true; } catch { running = false; }
+        if (running) {
+          await run('pkill', ['-x', 'caffeinate'], { timeout: 2000 }).catch(() => {});
+        } else {
+          const child = spawn('caffeinate', ['-d', '-i'], { detached: true, stdio: 'ignore' });
+          child.unref();
+        }
+      },
     },
   });
   // Buttons this platform cannot run still show, marked, so the pad never
@@ -402,7 +413,26 @@ export function createApp(config, deps = {}) {
       const r = await actions.run(m[1]);
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.run', detail: m[1] });
       log('action', m[1]);
+      if (/^(vol-|mic-mute|caffeine|play-pause|dark-mode)/.test(m[1])) {
+        getSystem().then((sys) => { system = sys; events.send('refresh', { at: Date.now() }); }).catch(() => {});
+      }
       return r;
+    }],
+    ['GET', /^\/api\/apps$/, 'view', async () => {
+      if (plat.family !== 'darwin') return { supported: false, apps: [] };
+      const apps = await (deps.listApps ? deps.listApps() : listInstalledApps(plat.id));
+      return { supported: true, apps };
+    }],
+    ['POST', /^\/api\/apps\/open$/, 'act', async (req, res, m, auth) => {
+      if (plat.family !== 'darwin') throw Object.assign(new Error('App launcher is macOS only'), { status: 501 });
+      const b = await readJson(req);
+      const name = String(b && b.name || '').trim();
+      const installed = await (deps.listApps ? deps.listApps() : listInstalledApps(plat.id));
+      if (!name || !installed.includes(name)) throw Object.assign(new Error('App not found in /Applications'), { status: 404 });
+      await run('open', ['-a', name], { timeout: 10000 });
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'app.open', detail: name });
+      log('open app', name);
+      return { ok: true, name };
     }],
     ['GET', /^\/api\/settings$/, 'view', async () => settings()],
     ['POST', /^\/api\/settings$/, 'admin', async (req, res, m, auth) => {
