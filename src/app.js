@@ -60,22 +60,40 @@ export function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function lanUrls(port, token, platform = process.platform) {
-  const urls = [];
-  for (const list of Object.values(os.networkInterfaces())) {
+function classifyInterface(iface, address) {
+  const n = String(iface || '').toLowerCase();
+  const isCgnat = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address);
+  if (isCgnat || /tailscale|^utun|^wg|^tun|^tap/.test(n)) return { label: isCgnat ? `Tailscale (${iface})` : `VPN (${iface})`, rank: 3 };
+  if (/^(docker|br-|bridge|veth|vmnet|vbox|virbr|anpi|awdl|llw)/.test(n)) return { label: `Virtual (${iface})`, rank: 4 };
+  if (/^(en0|wi-fi|wlan|wlp)/.test(n)) return { label: `Wi-Fi (${iface})`, rank: 0 };
+  if (/^(en\d|eth|enp|ethernet)/.test(n)) return { label: `LAN (${iface})`, rank: 1 };
+  return { label: iface || 'Network', rank: 2 };
+}
+
+export function lanUrlEntries(port, token, platform = process.platform, ifaces = os.networkInterfaces()) {
+  const entries = [];
+  for (const [name, list] of Object.entries(ifaces || {})) {
     for (const a of list || []) {
       // 169.254.x.x is a self-assigned address on a cable link (iPhone USB,
       // Thunderbolt bridge) that other devices on the Wi-Fi can't reach.
-      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) urls.push(`http://${a.address}:${port}/?t=${token}`);
+      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) {
+        const cls = classifyInterface(name, a.address);
+        entries.push({ url: `http://${a.address}:${port}/?t=${token}`, iface: name, label: cls.label, rank: cls.rank });
+      }
     }
   }
+  entries.sort((a, b) => a.rank - b.rank || a.iface.localeCompare(b.iface));
   // A name link only where one resolves by default: Bonjour on macOS, the
   // machine name on a Windows network. Everywhere else the IP is the link.
   const host = os.hostname().replace(/\.local$/, '');
   const family = platformFamily(platform);
-  if (family === 'darwin') urls.push(`http://${host}.local:${port}/?t=${token}`);
-  else if (family === 'win32') urls.push(`http://${host}:${port}/?t=${token}`);
-  return urls;
+  if (family === 'darwin') entries.push({ url: `http://${host}.local:${port}/?t=${token}`, iface: 'mdns', label: 'Bonjour (.local)', rank: 2 });
+  else if (family === 'win32') entries.push({ url: `http://${host}:${port}/?t=${token}`, iface: 'host', label: 'Hostname', rank: 2 });
+  return entries;
+}
+
+export function lanUrls(port, token, platform = process.platform) {
+  return lanUrlEntries(port, token, platform).map((e) => e.url);
 }
 
 function readJson(req, limit = 1 << 20) {

@@ -171,16 +171,18 @@ export function costOf(e, pricing) {
 }
 
 function bucket() {
-  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, cost: 0, requests: 0 };
+  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, cost: 0, unpriced: 0, requests: 0 };
 }
 
-function addTo(b, e, cost) {
+function addTo(b, e, cost, priced = true) {
+  const toks = e.input + e.output + e.cacheWrite + e.cacheRead;
   b.input += e.input;
   b.output += e.output;
   b.cacheWrite += e.cacheWrite;
   b.cacheRead += e.cacheRead;
-  b.total += e.input + e.output + e.cacheWrite + e.cacheRead;
+  b.total += toks;
   b.cost += cost;
+  if (!priced) b.unpriced += toks;
   b.requests += 1;
 }
 
@@ -219,22 +221,23 @@ export function aggregate(entries, { pricing, now = Date.now(), days = 14 } = {}
     const k = dayKey(e.ts);
     const day = byDay.get(k);
     if (!day) continue;
-    const cost = costOf(e, pricing);
-    addTo(day, e, cost);
+    const priced = !!priceFor(e.model, pricing);
+    const cost = priced ? costOf(e, pricing) : 0;
+    addTo(day, e, cost, priced);
     if (e.ts >= since5h && e.ts <= now + 60000) {
-      addTo(h5, e, cost);
-      addTo(bySource5h[e.source] || (bySource5h[e.source] = bucket()), e, cost);
+      addTo(h5, e, cost, priced);
+      addTo(bySource5h[e.source] || (bySource5h[e.source] = bucket()), e, cost, priced);
       if (!oldest5h[e.source] || e.ts < oldest5h[e.source]) oldest5h[e.source] = e.ts;
     }
     if (weekKeys.has(k)) {
-      addTo(week, e, cost);
-      addTo(bySourceWeek[e.source] || (bySourceWeek[e.source] = bucket()), e, cost);
-      addTo(byModelWeek[e.model] || (byModelWeek[e.model] = bucket()), e, cost);
+      addTo(week, e, cost, priced);
+      addTo(bySourceWeek[e.source] || (bySourceWeek[e.source] = bucket()), e, cost, priced);
+      addTo(byModelWeek[e.model] || (byModelWeek[e.model] = bucket()), e, cost, priced);
     }
     if (k === todayKey) {
-      addTo(today, e, cost);
-      addTo(bySource[e.source] || (bySource[e.source] = bucket()), e, cost);
-      addTo(byModel[e.model] || (byModel[e.model] = bucket()), e, cost);
+      addTo(today, e, cost, priced);
+      addTo(bySource[e.source] || (bySource[e.source] = bucket()), e, cost, priced);
+      addTo(byModel[e.model] || (byModel[e.model] = bucket()), e, cost, priced);
     }
     if (!lastActivity || e.ts > lastActivity) lastActivity = e.ts;
   }

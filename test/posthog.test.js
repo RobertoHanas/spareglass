@@ -12,7 +12,7 @@ function fakeFetch(calls) {
     const sql = body.query.query;
     let results = [];
     if (sql.includes('AS live')) results = [[120, 40, 300, 90, 3]];
-    else if (sql.includes('toDate(timestamp)')) results = [[dayKey(NOW), 120, 40], [dayKey(NOW - 86400000), 300, 90]];
+    else if (sql.includes('toDate(')) results = [[dayKey(NOW), 120, 40], [dayKey(NOW - 86400000), 300, 90]];
     else if (sql.includes('$pathname')) results = [['/', 80], [null, 5]];
     else if (sql.includes('event IN')) results = [['signup', 4, 6]];
     return { ok: true, status: 200, json: async () => ({ results }) };

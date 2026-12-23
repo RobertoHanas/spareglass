@@ -7,6 +7,10 @@ export function sqlString(s) {
   return "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 }
 
+export function localTimezone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+}
+
 export async function hogql(cfg, projectId, query, fetchImpl = fetch) {
   const url = `${cfg.host}/api/projects/${encodeURIComponent(projectId)}/query/`;
   const res = await fetchImpl(url, {
@@ -24,33 +28,50 @@ export async function hogql(cfg, projectId, query, fetchImpl = fetch) {
   return Array.isArray(json.results) ? json.results : [];
 }
 
+function tzExpr(tz) {
+  const safe = sqlString(tz || localTimezone());
+  return {
+    ts: `toTimeZone(timestamp, ${safe})`,
+    today: `toStartOfDay(toTimeZone(now(), ${safe}))`,
+    yday: `toStartOfDay(toTimeZone(now(), ${safe})) - INTERVAL 1 DAY`,
+  };
+}
+
 export const QUERIES = {
-  summary:
-    "SELECT countIf(event = '$pageview' AND timestamp >= today()) AS pv_today, " +
-    'uniqIf(person_id, timestamp >= today()) AS u_today, ' +
-    "countIf(event = '$pageview' AND timestamp < today()) AS pv_yday, " +
-    'uniqIf(person_id, timestamp < today()) AS u_yday, ' +
-    'uniqIf(distinct_id, timestamp >= now() - INTERVAL 5 MINUTE) AS live ' +
-    'FROM events WHERE timestamp >= yesterday()',
-  series: (days) =>
-    "SELECT toString(toDate(timestamp)) AS d, countIf(event = '$pageview') AS pv, uniq(person_id) AS u " +
-    `FROM events WHERE timestamp >= today() - INTERVAL ${days - 1} DAY GROUP BY d ORDER BY d`,
-  topPages:
-    'SELECT properties.$pathname AS p, count() AS c FROM events ' +
-    "WHERE event = '$pageview' AND timestamp >= today() GROUP BY p ORDER BY c DESC LIMIT 5",
-  events: (names) =>
-    'SELECT event, countIf(timestamp >= today()) AS t, countIf(timestamp < today()) AS y FROM events ' +
-    `WHERE event IN (${names.map(sqlString).join(', ')}) AND timestamp >= yesterday() GROUP BY event`,
+  summary: (tz) => {
+    const { ts, today, yday } = tzExpr(tz);
+    return `SELECT countIf(event = '$pageview' AND ${ts} >= ${today}) AS pv_today, ` +
+      `uniqIf(person_id, ${ts} >= ${today}) AS u_today, ` +
+      `countIf(event = '$pageview' AND ${ts} < ${today}) AS pv_yday, ` +
+      `uniqIf(person_id, ${ts} < ${today}) AS u_yday, ` +
+      'uniqIf(distinct_id, timestamp >= now() - INTERVAL 5 MINUTE) AS live ' +
+      `FROM events WHERE ${ts} >= ${yday}`;
+  },
+  series: (days, tz) => {
+    const { ts, today } = tzExpr(tz);
+    return `SELECT toString(toDate(${ts})) AS d, countIf(event = '$pageview') AS pv, uniq(person_id) AS u ` +
+      `FROM events WHERE ${ts} >= ${today} - INTERVAL ${days - 1} DAY GROUP BY d ORDER BY d`;
+  },
+  topPages: (tz) => {
+    const { ts, today } = tzExpr(tz);
+    return 'SELECT properties.$pathname AS p, count() AS c FROM events ' +
+      `WHERE event = '$pageview' AND ${ts} >= ${today} GROUP BY p ORDER BY c DESC LIMIT 5`;
+  },
+  events: (names, tz) => {
+    const { ts, today, yday } = tzExpr(tz);
+    return `SELECT event, countIf(${ts} >= ${today}) AS t, countIf(${ts} < ${today}) AS y FROM events ` +
+      `WHERE event IN (${names.map(sqlString).join(', ')}) AND ${ts} >= ${yday} GROUP BY event`;
+  },
 };
 
-export async function fetchProject(cfg, project, { fetchImpl = fetch, now = Date.now(), days = 14 } = {}) {
+export async function fetchProject(cfg, project, { fetchImpl = fetch, now = Date.now(), days = 14, timezone = localTimezone() } = {}) {
   const q = (sql) => hogql(cfg, project.id, sql, fetchImpl);
   const names = Array.isArray(project.events) ? project.events.filter(Boolean) : [];
   const [summary, series, pages, events] = await Promise.all([
-    q(QUERIES.summary),
-    q(QUERIES.series(days)),
-    q(QUERIES.topPages),
-    names.length ? q(QUERIES.events(names)) : Promise.resolve([]),
+    q(QUERIES.summary(timezone)),
+    q(QUERIES.series(days, timezone)),
+    q(QUERIES.topPages(timezone)),
+    names.length ? q(QUERIES.events(names, timezone)) : Promise.resolve([]),
   ]);
 
   const s = summary[0] || [0, 0, 0, 0, 0];
@@ -245,14 +266,15 @@ async function mapLimit(items, limit, fn) {
 
 export async function loadDashboard(cfg, projectId, dashboardId, { fetchImpl = fetch, maxTiles = 12 } = {}) {
   const d = await getJson(cfg, `/api/projects/${encodeURIComponent(projectId)}/dashboards/${encodeURIComponent(dashboardId)}/`, fetchImpl, 30000);
-  const tiles = (d.tiles || [])
+  const allTiles = (d.tiles || [])
     .filter((t) => !t.deleted && t.insight && !t.insight.deleted)
     .sort((a, b) => {
       const la = (a.layouts && (a.layouts.sm || a.layouts.lg)) || {};
       const lb = (b.layouts && (b.layouts.sm || b.layouts.lg)) || {};
       return ((la.y || 0) - (lb.y || 0)) || ((la.x || 0) - (lb.x || 0));
-    })
-    .slice(0, maxTiles);
+    });
+  const tiles = allTiles.slice(0, maxTiles);
+  const omitted = allTiles.slice(maxTiles).map((t) => t.insight.name || t.insight.derived_name || 'Untitled insight');
   const base = `${cfg.host}/project/${projectId}`;
   const out = await mapLimit(tiles, 3, async (t) => {
     const ins = t.insight;
@@ -271,7 +293,15 @@ export async function loadDashboard(cfg, projectId, dashboardId, { fetchImpl = f
       return { ...tile, kind: 'error', error: e.message };
     }
   });
-  return { projectId: String(projectId), id: String(dashboardId), name: d.name || `Dashboard ${dashboardId}`, url: `${base}/dashboard/${dashboardId}`, tiles: out, total: (d.tiles || []).filter((t) => !t.deleted && t.insight).length };
+  return {
+    projectId: String(projectId),
+    id: String(dashboardId),
+    name: d.name || `Dashboard ${dashboardId}`,
+    url: `${base}/dashboard/${dashboardId}`,
+    tiles: out,
+    total: allTiles.length,
+    ...(omitted.length ? { omitted } : {}),
+  };
 }
 
 export class PosthogService {
