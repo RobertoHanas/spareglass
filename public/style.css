@@ -140,7 +140,7 @@ body.night #shift { opacity: 0.4; }
 body.tv { --pad: 48px; }
 body.tv #clock { font-size: 120px; letter-spacing: -4px; }
 body.tv #date { font-size: 28px; margin-left: 24px; }
-body.tv #status { font-size: 18px; }
+body.tv #status { font-size: 16px; padding-right: 56px; }
 body.tv #pages { margin-top: 32px; flex-wrap: wrap; }
 body.tv .page { display: flex; flex: 1 1 22%; margin: 0 16px 16px 0; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; animation: none; }
 body.tv #dots { display: none; }
@@ -245,12 +245,12 @@ code { color: var(--accent); font-family: ui-monospace, Menlo, monospace; font-s
 .tspark { width: 100%; height: 26px; display: block; margin-top: 6px; }
 
 /* focus */
-.focus-hero { display: flex; align-items: center; margin-top: 8px; }
-.ring { flex: 0 0 auto; }
+.focus-hero { display: flex; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.ring { flex: 0 0 auto; max-width: 100%; height: auto; }
 .ring-arc { transition: stroke-dashoffset 1s linear; }
-.fhero-text { margin-left: 16px; min-width: 0; }
-.fword { font-size: 38px; font-weight: 300; letter-spacing: -.5px; line-height: 1.1; }
-.fsub { color: var(--dim); font-size: 14px; margin-top: 4px; }
+.fhero-text { flex: 1 1 110px; margin-left: 14px; min-width: 0; }
+.fword { font-size: 34px; font-weight: 300; letter-spacing: -.5px; line-height: 1.1; overflow-wrap: break-word; }
+.fsub { color: var(--dim); font-size: 14px; margin-top: 4px; overflow-wrap: break-word; }
 .goal { margin-top: 12px; }
 .goal-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .goal-bar div { height: 100%; background: var(--accent); border-radius: 3px; }
@@ -348,8 +348,9 @@ body.tv .aname { font-size: 22px; }
 body.tv .amsg, body.tv .pdetail { font-size: 17px; }
 body.tv .tval { font-size: 42px; }
 body.tv .tlabel, body.tv .tsub { font-size: 15px; }
-body.tv .fword { font-size: 48px; }
-body.tv .fsub, body.tv .goal-text { font-size: 19px; }
+body.tv .focus-hero .ring { width: 112px; height: 112px; }
+body.tv .fword { font-size: 32px; }
+body.tv .fsub, body.tv .goal-text { font-size: 15px; }
 body.tv .pill { font-size: 17px; padding: 5px 12px; }
 body.tv .toggle { font-size: 18px; }
 body.tv .toast b { font-size: 24px; } body.tv .toast span { font-size: 19px; }
