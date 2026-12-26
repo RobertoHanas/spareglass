@@ -52,11 +52,15 @@ export class ModuleManager {
           server: null,
           lastAt: 0,
         };
-        try {
-          await fs.access(path.join(dir, 'server.js'));
-          mod.server = await import(pathToFileURL(path.join(dir, 'server.js')).href);
-        } catch (e) {
-          if (e && e.code !== 'ENOENT') this.log(`module ${mod.id} server load failed:`, e.message);
+        for (const serverFile of ['server.mjs', 'server.js']) {
+          const full = path.join(dir, serverFile);
+          try {
+            await fs.access(full);
+            mod.server = await import(pathToFileURL(full).href);
+            break;
+          } catch (e) {
+            if (e && e.code !== 'ENOENT') this.log(`module ${mod.id} server load failed:`, e.message);
+          }
         }
         try {
           const js = await fs.readFile(path.join(dir, 'card.js'), 'utf8');

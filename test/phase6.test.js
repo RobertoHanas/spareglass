@@ -7,6 +7,7 @@ import { ModuleManager } from '../src/modules.js';
 
 test('ModuleManager discovers built-in and custom modules, collects data, and bundles ES2017 card.js', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sg-mod-'));
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   const customDir = path.join(root, 'data', 'modules', 'ping-box');
   await fs.mkdir(customDir, { recursive: true });
   await fs.writeFile(path.join(customDir, 'manifest.json'), JSON.stringify({
@@ -24,6 +25,22 @@ test('ModuleManager discovers built-in and custom modules, collects data, and bu
   assert.equal(mm.state.data['ping-box'].configured, true);
   assert.deepEqual(mm.state.data['ping-box'].data, { ok: true, ms: 12 });
   assert.match(mm.clientBundle(), /registerCard\("ping-box"/);
+});
+
+test('ModuleManager loads server.mjs without a parent package.json (Node 18 compatible)', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sg-mod-mjs-'));
+  const dir = path.join(root, 'data', 'modules', 'mjs-box');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
+    id: 'mjs-box', name: 'MJS Box', section: 'now', env: [], refreshSeconds: 60,
+  }));
+  await fs.writeFile(path.join(dir, 'server.mjs'), 'export async function collect() { return { via: "mjs" }; }\n');
+
+  const mm = new ModuleManager({ root, env: {} });
+  await mm.load();
+  await mm.refresh({ force: true });
+  assert.equal(mm.state.data['mjs-box'].configured, true);
+  assert.deepEqual(mm.state.data['mjs-box'].data, { via: 'mjs' });
 });
 
 test('ModuleManager reports missing env keys without crashing', async () => {
