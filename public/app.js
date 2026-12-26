@@ -14,7 +14,7 @@
     { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
-    { id: 'control', name: 'Control', keys: ['macro', 'mac'] },
+    { id: 'control', name: 'Control', keys: ['macro', 'mac', 'mesh'] },
   ];
   var SECTION_OF = {};
   var KEY_ORDER = {};
@@ -99,7 +99,7 @@
     };
   }
   function loadPrefs() {
-    var d = { keepAwake: true, nightDim: true, brightness: 100, approveHere: mode !== 'tv', sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
+    var d = { keepAwake: true, nightDim: true, brightness: 100, approveHere: mode !== 'tv', ambient: false, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
     try {
       var p = JSON.parse(store.get('spareglass.prefs') || '{}');
       for (var k in p) if (k in d) d[k] = (k === 'brightness') ? (Number(p[k]) || 100) : !!p[k];
@@ -1391,6 +1391,41 @@
     el.hidden = false;
   }
 
+  function renderMesh(m) {
+    if (!m || !m.configured || !m.peers || !m.peers.length) return '';
+    var h = '<div class="card"><div class="label">Mesh · Peers<span class="meta">' + m.peers.filter(function (p) { return p.online; }).length + '/' + m.peers.length + ' online</span></div><div class="list">';
+    m.peers.forEach(function (p) {
+      var right = p.online
+        ? ((p.agents && p.agents.working ? p.agents.working + ' working · ' : '') + (p.memUsedPct != null ? p.memUsedPct + '% mem · ' : '') + money(p.costToday || 0, 'USD'))
+        : ('offline · ' + (p.error || 'unreachable'));
+      h += '<div class="item"><span class="name">' + esc(p.name) + '</span><span class="val ' + (p.online ? '' : 'badtxt') + '">' + esc(right) + '</span></div>';
+    });
+    return h + '</div></div>';
+  }
+
+  function renderAmbient() {
+    var el = $('ambient');
+    if (!el) return;
+    var c = state.data && state.data.agents && state.data.agents.counts;
+    var hasAttention = !!(c && c.attention);
+    if (!state.ambientOn || hasAttention) {
+      el.hidden = true;
+      return;
+    }
+    var now = new Date();
+    var working = c && c.working ? c.working : 0;
+    var cal = state.data && state.data.modules && state.data.modules.data && state.data.modules.data.calendar && state.data.modules.data.calendar.data;
+    var nextEv = cal && cal.next ? ('Next: ' + esc(cal.next.summary) + ' at ' + hm(cal.next.start)) : '';
+    var sx = Math.round(Math.random() * 24 - 12), sy = Math.round(Math.random() * 24 - 12);
+    el.innerHTML = '<div class="amb-inner" style="transform:translate(' + sx + 'px,' + sy + 'px)">' +
+      '<div class="amb-clock">' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + '</div>' +
+      '<div class="amb-date">' + esc(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>' +
+      (working ? '<div class="amb-pulse">● ' + working + ' agent' + (working === 1 ? '' : 's') + ' working</div>' : '') +
+      (nextEv ? '<div class="amb-sub">' + nextEv + '</div>' : '') +
+      '<div class="amb-hint">Tap anywhere to wake</div></div>';
+    el.hidden = false;
+  }
+
   // ---------- page: mac ----------
   function ctrlSvg(id) {
     var s = '<svg class="csvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
@@ -1555,6 +1590,7 @@
     add('needs', null, renderNeedsYou(d.agents, d.settings, d.tokens));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
     if (d.macro && d.macro.length) add('macro', null, renderMacro(d.macro));
+    if (d.mesh && d.mesh.configured) add('mesh', null, renderMesh(d.mesh));
     add('mac', null, renderMac(d));
     if (!pages.length) pages.push({ id: 'tokens', html: renderTokens(d.tokens, d.errors), section: 0, order: 0 });
     pages.sort(function (a, b) { return (a.section - b.section) || (a.keyOrder - b.keyOrder) || (a.order - b.order); });
@@ -1588,6 +1624,7 @@
     renderBadges();
     renderMarquee();
     renderTakeover();
+    renderAmbient();
     if (state.sheet) {
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
@@ -1717,6 +1754,9 @@
     h += '<div class="sgroup">Screen</div>';
     h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
     h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
+    h += toggleRow('OLED Ambient standby', prefs.ambient, 'data-pref="ambient"', 'Ultra-dim clock with pixel shift when idle (wakes on tap or agent alert)');
+    h += '<div class="srow"><div><div class="sl">Standby clock</div><div class="sh">Enter ultra-dim OLED/TV standby now</div></div>' +
+      '<button class="btn small" data-enter-ambient="1">Standby</button></div>';
     if (canAct()) {
       h += toggleRow('Allow approvals on this screen', prefs.approveHere, 'data-pref="approveHere"', 'Off by default on TVs so shared screens cannot approve agent tool calls');
     }
@@ -2106,6 +2146,7 @@
         state.peekUntil = Date.now() + 120000;
         goTo('needs'); state.pausedUntil = Date.now() + 120000;
         renderTakeover();
+    renderAmbient();
       }
     } else if (a.level === 'done') {
       if (prefs.notifyDone) sendNotification(a);
@@ -2264,13 +2305,13 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
       if (el.getAttribute) for (var i = 0; i < ATTRS.length; i++) if (el.hasAttribute(ATTRS[i])) return { el: el, attr: ATTRS[i], val: el.getAttribute(ATTRS[i]) };
       if (el.tagName === 'A' && el.getAttribute('href')) return { el: el, attr: 'link' };
-      if (el.id === 'takeover' || el.id === 'sheet') return { el: el, attr: el.id };
+      if (el.id === 'takeover' || el.id === 'sheet' || el.id === 'ambient') return { el: el, attr: el.id };
       el = el.parentNode;
     }
     return null;
@@ -2304,6 +2345,8 @@
     var v = t.val, parts = v ? v.split('|') : [];
     switch (t.attr) {
       case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
+      case 'ambient': state.ambientOn = false; state.lastInteraction = Date.now(); $('ambient').hidden = true; return;
+      case 'data-enter-ambient': closeSheet(); state.ambientOn = true; renderAmbient(); return;
       case 'sheet': if (ev.target.id === 'sheet') closeSheet(); return;
       case 'data-dot': return setPage(Number(v));
       case 'data-goto': $('toast').hidden = true; state.peekUntil = Date.now() + 60000; renderTakeover(); return goTo(v);
@@ -2584,6 +2627,10 @@
   function shiftPixels() {
     var x = Math.round(Math.random() * 8 - 4), y = Math.round(Math.random() * 8 - 4);
     $('shift').style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    if (prefs.ambient && !state.ambientOn && !state.sheet && (Date.now() - (state.lastInteraction || 0) > 300000)) {
+      state.ambientOn = true;
+    }
+    if (state.ambientOn) renderAmbient();
   }
 
   // ---------- boot ----------

@@ -58,27 +58,27 @@ Spareglass is the **only zero-dependency, local-only, old-device-native (2018 An
 
 > Scoring: **Reach (20%)** + **Impact (25%)** + **Confidence (15%)** + **Ease (15%)** + **Strategic Alignment (25%)** = **0–100%**.
 
-### Phase 5 — Effortless Onboarding (Pick Up in 60 Seconds)
-- [ ] **QR Code Screen Pairing** (`priority 96/100` · *Must-Have*) — Pure zero-dep inline SVG QR code in Options, `/setup`, and startup CLI; pick `view`/`act`/`admin` scope and scan to pair a phone or TV instantly.
-- [ ] **Interactive First-Run Setup & Integrations Wizard** (`priority 94/100` · *Must-Have*) — Browser wizard at `/setup` for starter presets (AI Coder, Indie Founder, Desk Deck), `.env` secret entry with live "Test connection" buttons, and 1-click agent hook setup.
-- [ ] **One-Command Install & Safe Self-Update** (`priority 88/100` · *Must-Have*) — Single-line install (`npx` / shell script) and non-destructive update check in Options that never touches `.env`, `config.json`, or `data/`.
+### Phase 5 — Effortless Onboarding (Pick Up in 60 Seconds) · `3/3 Done`
+- [x] **QR Code Screen Pairing** (`priority 96/100` · *Must-Have*) — Pure zero-dep inline SVG QR code in Options, `/setup`, and startup CLI; pick `view`/`act`/`admin` scope and scan to pair a phone or TV instantly.
+- [x] **Interactive First-Run Setup & Integrations Wizard** (`priority 94/100` · *Must-Have*) — Browser wizard at `/setup` for starter presets (AI Coder, Indie Founder, Desk Deck), `.env` secret entry with live "Test connection" buttons, and 1-click agent hook setup.
+- [x] **One-Command Install & Safe Self-Update** (`priority 88/100` · *Must-Have*) — Single-line install (`npx` / shell script) and non-destructive update check in Options that never touches `.env`, `config.json`, or `data/`.
 
-### Phase 6 — Modular Architecture & Visual Builders
-- [ ] **Modular Widget & Integration Architecture (`modules/`)** (`priority 92/100` · *Must-Have*) — Extract hardcoded integrations (`src/integrations.js`) and card renderers (`public/app.js`) into clean, auto-discovered `modules/<id>/` folders with a tiny ES2017 client registry.
-- [ ] **Visual Macro Pad & Ticker Editor** (`priority 86/100` · *Must-Have*) — In-browser editor to add, edit, reorder, icon/color-pick, and test macro buttons & business tickers without editing `config.json` (builds on [`docs/proposed-macro-onboarding.md`](docs/proposed-macro-onboarding.md)).
-- [ ] **Zero-Build Local Plugin SDK & Module Loader** (`priority 85/100` · *Differentiator*) — Documented module contract (`manifest.json`, `collect()`, `routes()`, `render()`) + `modules/` drop-in folder so third-party widgets work with zero npm/bundler step.
+### Phase 6 — Modular Architecture & Visual Builders · `3/3 Done`
+- [x] **Modular Widget & Integration Architecture (`modules/`)** (`priority 92/100` · *Must-Have*) — Extract hardcoded integrations (`src/integrations.js`) and card renderers (`public/app.js`) into clean, auto-discovered `modules/<id>/` folders with a tiny ES2017 client registry.
+- [x] **Visual Macro Pad & Ticker Editor** (`priority 86/100` · *Must-Have*) — In-browser editor to add, edit, reorder, icon/color-pick, and test macro buttons & business tickers without editing `config.json` (builds on [`docs/proposed-macro-onboarding.md`](docs/proposed-macro-onboarding.md)).
+- [x] **Zero-Build Local Plugin SDK & Module Loader** (`priority 85/100` · *Differentiator*) — Documented module contract (`manifest.json`, `collect()`, `routes()`, `render()`) + `modules/` drop-in folder so third-party widgets work with zero npm/bundler step.
 
-### Phase 7 — Cross-Signal Intelligence & Daily Utility
-- [ ] **Cross-Signal "Founder Pulse" Routines** (`priority 89/100` · *Differentiator*) — Built-in & configurable local routines: auto-Caffeine while agents work, one-tap Call Mode (mute music + mic toggle + meeting app), and cross-card alert rules.
-- [ ] **Per-Screen Layout Profiles & Role Presets** (`priority 82/100` · *Nice-to-Have*) — One-tap screen roles (`Wall TV`, `Desk Phone`, `Macro Pad`, `Founder Brief`, `Minimal`) with per-screen card ordering.
-- [ ] **Calendar & Next-Meeting Ambient Card (ICS)** (`priority 80/100` · *Nice-to-Have*) — Zero-OAuth private `.ics` feed showing today's schedule, "Next meeting in Xm" countdown, Join link, and quick Mic Mute.
-- [ ] **Starter Community Modules Pack** (`priority 78/100` · *Nice-to-Have*) — First modular plugins using the new SDK: Weather (Open-Meteo, zero API key), Linear issues, Vercel/Cloudflare deploy status, and Home Assistant webhooks.
+### Phase 7 — Cross-Signal Intelligence & Daily Utility · `4/4 Done`
+- [x] **Cross-Signal "Founder Pulse" Routines** (`priority 89/100` · *Differentiator*) — Built-in & configurable local routines: auto-Caffeine while agents work, one-tap Call Mode (mute music + mic toggle + meeting app), and cross-card alert rules.
+- [x] **Per-Screen Layout Profiles & Role Presets** (`priority 82/100` · *Nice-to-Have*) — One-tap screen roles (`Wall TV`, `Desk Phone`, `Macro Pad`, `Founder Brief`, `Minimal`) with per-screen card ordering.
+- [x] **Calendar & Next-Meeting Ambient Card (ICS)** (`priority 80/100` · *Nice-to-Have*) — Zero-OAuth private `.ics` feed showing today's schedule, "Next meeting in Xm" countdown, Join link, and quick Mic Mute.
+- [x] **Starter Community Modules Pack** (`priority 78/100` · *Nice-to-Have*) — First modular plugins using the new SDK: Weather (Open-Meteo, zero API key), Linear issues, Vercel/Cloudflare deploy status, and Home Assistant webhooks.
 
-### Phase 8 — Mesh, MCP & Ambient Polish
-- [ ] **Multi-Host Agent & Machine Mesh (Tailscale)** (`priority 76/100` · *Differentiator*) — Aggregate agents, token costs, and vitals from multiple Spareglass nodes over Tailscale onto one screen.
-- [ ] **Local MCP Server (`spareglass mcp`)** (`priority 75/100` · *Differentiator*) — Scoped local MCP endpoint allowing AI agents to post status cards, send alerts, or ask structured questions on your phone/TV.
-- [ ] **OLED / TV Ambient Screensaver Mode** (`priority 74/100` · *Nice-to-Have*) — Ultra-dim standby clock with burn-in pixel shift, next meeting, and live agent pulse indicator.
-- [ ] **Docker & Headless Raspberry Pi / Homelab Image** (`priority 70/100` · *Nice-to-Have*) — Official `Dockerfile` + `docker-compose.yml` for always-on Linux/NAS/Pi deployments.
+### Phase 8 — Mesh, MCP & Ambient Polish · `4/4 Done`
+- [x] **Multi-Host Agent & Machine Mesh (Tailscale)** (`priority 76/100` · *Differentiator*) — Aggregate agents, token costs, and vitals from multiple Spareglass nodes over Tailscale onto one screen.
+- [x] **Local MCP Server (`spareglass mcp`)** (`priority 75/100` · *Differentiator*) — Scoped local MCP endpoint allowing AI agents to post status cards, send alerts, or ask structured questions on your phone/TV.
+- [x] **OLED / TV Ambient Screensaver Mode** (`priority 74/100` · *Nice-to-Have*) — Ultra-dim standby clock with burn-in pixel shift, next meeting, and live agent pulse indicator.
+- [x] **Docker & Headless Raspberry Pi / Homelab Image** (`priority 70/100` · *Nice-to-Have*) — Official `Dockerfile` + `docker-compose.yml` for always-on Linux/NAS/Pi deployments.
 
 ---
 

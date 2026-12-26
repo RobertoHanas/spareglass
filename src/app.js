@@ -14,6 +14,7 @@ import { readEnvStatus, writeEnvPatch, testIntegrationConnection, SETUP_PRESETS 
 import { checkUpdate, applyUpdate } from './updater.js';
 import { ModuleManager } from './modules.js';
 import { RoutineEngine } from './routines.js';
+import { MeshService } from './mesh.js';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -302,6 +303,9 @@ export function createApp(config, deps = {}) {
     log,
   });
 
+  // ---- Multi-host Mesh (over LAN / Tailscale) ----
+  const mesh = deps.mesh || new MeshService({ peers: config.peers || [], log });
+
   // ---- Heavy sources ----
   const usage = deps.usage || new UsageCollector({
     claudeDirs: config.claude && config.claude.enabled ? config.claude.dirs : [],
@@ -357,6 +361,7 @@ export function createApp(config, deps = {}) {
       tickers: tickers.results,
       integrations: integrations.state,
       modules: modules.state,
+      mesh: mesh.state,
       alerts: events.alerts.slice(0, 10),
       settings: settings(),
     };
@@ -431,8 +436,18 @@ export function createApp(config, deps = {}) {
     ['GET', /^\/api\/data$/, 'view', async (req, res, m, auth) => { if (!state.generatedAt) await refresh(); return snapshot(auth); }],
     ['GET', /^\/api\/stream$/, 'view', (req, res, m, auth) => { events.attach(req, res, auth.id); return undefined; }],
     ['POST', /^\/api\/refresh$/, 'act', async () => {
-      await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true }), modules.refresh({ force: true })]);
+      await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true }), modules.refresh({ force: true }), mesh.refresh()]);
       return { ok: true, generatedAt: state.generatedAt };
+    }],
+    ['POST', /^\/api\/notify$/, 'act', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const title = String(b && b.title || '').trim().slice(0, 120);
+      if (!title) throw Object.assign(new Error('title required'), { status: 400 });
+      const body = String(b && b.body || '').trim().slice(0, 240);
+      const level = ['info', 'warn', 'error'].includes(b && b.level) ? b.level : 'info';
+      events.alert({ level, kind: 'mcp', title, body });
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'notify', detail: title });
+      return { ok: true };
     }],
     ['POST', /^\/api\/action\/([\w.-]+)$/, 'act', async (req, res, m, auth) => {
       const r = await actions.run(m[1]);
@@ -750,8 +765,10 @@ export function createApp(config, deps = {}) {
       refreshFocus().catch(() => {});
       integrations.refresh().catch(() => {});
       modules.refresh().catch(() => {});
+      mesh.refresh().catch(() => {});
       every(60000, () => integrations.refresh());
       every(60000, () => modules.refresh());
+      every(30000, () => mesh.refresh());
       every(config.refreshSeconds * 1000, refresh);
       every((config.tickerSeconds || 120) * 1000, () => tickers.refresh());
       if (ikuna) every(((ikunaCfg.pollSeconds) || 60) * 1000, refreshFocus);

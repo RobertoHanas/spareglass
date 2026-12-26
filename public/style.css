@@ -587,6 +587,15 @@ body.tv .csvg { width: 28px; height: 28px; margin-bottom: 8px; }
 .setup-field input:focus { border-color: var(--accent); }
 .setup-btns { margin: 12px 0; }
 .badge.ok { background: rgba(95,211,154,.16); color: var(--good); }
+#ambient { position: fixed; inset: 0; z-index: 65; background: #000; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+#ambient[hidden] { display: none; }
+.amb-inner { transition: transform 1.2s ease; padding: 24px; }
+.amb-clock { font-size: 96px; font-weight: 200; letter-spacing: -2px; color: rgba(255,255,255,.32); line-height: 1; font-variant-numeric: tabular-nums; }
+.amb-date { font-size: 16px; color: rgba(255,255,255,.22); margin-top: 8px; }
+.amb-pulse { font-size: 14px; color: rgba(95,211,154,.65); margin-top: 16px; }
+.amb-sub { font-size: 14px; color: rgba(124,196,255,.5); margin-top: 10px; }
+.amb-hint { font-size: 11px; color: rgba(255,255,255,.14); margin-top: 28px; letter-spacing: 1px; text-transform: uppercase; }
+body.tv .amb-clock { font-size: 148px; }
 body.tv .mmhead { font-size: 14px; }
 body.tv .mmhead b { font-size: 18px; }
 body.tv .mac-key { flex: 1 1 18%; min-width: 130px; min-height: 98px; }

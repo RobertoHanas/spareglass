@@ -1,0 +1,13 @@
+services:
+  spareglass:
+    build: .
+    container_name: spareglass
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    volumes:
+      - ./data:/app/data
+      - ./config.json:/app/config.json:ro
+      - ./.env:/app/.env:ro
+    environment:
+      - TZ=UTC
