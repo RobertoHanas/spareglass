@@ -377,15 +377,31 @@ export function createApp(config, deps = {}) {
   // has the token cookie), the manifest link carries the token, so an installed
   // app (Android "Install app", iPhone "Add to Home Screen") starts signed in,
   // even though installed apps get their own empty storage on some platforms.
+  const recentPairClaims = new Map();
+
   async function serveIndex(req, res, params) {
     let html;
     try { html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
     const pairCode = params.get('pair');
-    if (pairCode && /^\d{6}$/.test(pairCode)) {
-      try {
-        const ua = String(req.headers['user-agent'] || '');
-        const devName = /iPad/.test(ua) ? 'iPad' : (/iPhone/.test(ua) ? 'iPhone' : (/Android/.test(ua) ? 'Android' : (/Tizen|SMART-TV|Web0S|BRAVIA/i.test(ua) ? 'Smart TV' : undefined)));
-        const claimed = pairing.claimPairingCode(pairCode, { name: devName, remoteAddress: req.socket && req.socket.remoteAddress });
+    const isPrefetch = /prefetch|prerender/i.test(String(req.headers['sec-purpose'] || req.headers.purpose || ''));
+    if (pairCode && /^\d{6}$/.test(pairCode) && req.method === 'GET' && !isPrefetch) {
+      const ip = String((req.socket && req.socket.remoteAddress) || '');
+      const now = Date.now();
+      for (const [k, v] of recentPairClaims) if (v.until <= now) recentPairClaims.delete(k);
+      let claimedToken = null;
+      const hit = recentPairClaims.get(pairCode);
+      if (hit && hit.ip === ip && hit.until > now) {
+        claimedToken = hit.token;
+      } else {
+        try {
+          const ua = String(req.headers['user-agent'] || '');
+          const devName = /iPad/.test(ua) ? 'iPad' : (/iPhone/.test(ua) ? 'iPhone' : (/Android/.test(ua) ? 'Android' : (/Tizen|SMART-TV|Web0S|BRAVIA/i.test(ua) ? 'Smart TV' : undefined)));
+          const claimed = pairing.claimPairingCode(pairCode, { name: devName, remoteAddress: ip });
+          claimedToken = claimed.token;
+          recentPairClaims.set(pairCode, { token: claimedToken, ip, until: now + 15000 });
+        } catch { /* fall through to normal index/setup if code expired or invalid */ }
+      }
+      if (claimedToken) {
         const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
         const q = new URLSearchParams();
         for (const k of ['mode', 'pages']) if (params.get(k) && /^[\w,-]{1,80}$/.test(params.get(k))) q.set(k, params.get(k));
@@ -393,10 +409,10 @@ export function createApp(config, deps = {}) {
         res.writeHead(302, {
           Location: dest,
           'Cache-Control': 'no-store',
-          'Set-Cookie': `sg_t=${encodeURIComponent(claimed.token)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`,
+          'Set-Cookie': `sg_t=${encodeURIComponent(claimedToken)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`,
         });
         return res.end();
-      } catch { /* fall through to normal index/setup if code expired or invalid */ }
+      }
     }
     const fromQuery = params.get('t');
     const fromCookie = readCookie(req.headers.cookie, 'sg_t');
