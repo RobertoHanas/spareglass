@@ -29,7 +29,7 @@
     var legacy = store.get('gl' + 'ance.' + k);
     if (legacy != null && store.get('spareglass.' + k) == null) store.set('spareglass.' + k, legacy);
   });
-  var token = qs.t || store.get('spareglass.token') || readCookie('sg_t');
+  var token = qs.t || readCookie('sg_t') || store.get('spareglass.token');
   // A page served by Spareglass talks to the server it came from: that address
   // demonstrably works on this device. A saved server address is only used
   // where the page is not served by Spareglass (the Tizen TV app) or with ?server=.

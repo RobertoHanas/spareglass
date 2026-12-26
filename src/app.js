@@ -380,6 +380,24 @@ export function createApp(config, deps = {}) {
   async function serveIndex(req, res, params) {
     let html;
     try { html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
+    const pairCode = params.get('pair');
+    if (pairCode && /^\d{6}$/.test(pairCode)) {
+      try {
+        const ua = String(req.headers['user-agent'] || '');
+        const devName = /iPad/.test(ua) ? 'iPad' : (/iPhone/.test(ua) ? 'iPhone' : (/Android/.test(ua) ? 'Android' : (/Tizen|SMART-TV|Web0S|BRAVIA/i.test(ua) ? 'Smart TV' : undefined)));
+        const claimed = pairing.claimPairingCode(pairCode, { name: devName, remoteAddress: req.socket && req.socket.remoteAddress });
+        const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
+        const q = new URLSearchParams();
+        for (const k of ['mode', 'pages']) if (params.get(k) && /^[\w,-]{1,80}$/.test(params.get(k))) q.set(k, params.get(k));
+        const dest = q.toString() ? `/?${q.toString()}` : '/';
+        res.writeHead(302, {
+          Location: dest,
+          'Cache-Control': 'no-store',
+          'Set-Cookie': `sg_t=${encodeURIComponent(claimed.token)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`,
+        });
+        return res.end();
+      } catch { /* fall through to normal index/setup if code expired or invalid */ }
+    }
     const fromQuery = params.get('t');
     const fromCookie = readCookie(req.headers.cookie, 'sg_t');
     // Host token or a paired screen's own token; a revoked one gets nothing.
@@ -700,7 +718,10 @@ export function createApp(config, deps = {}) {
     if (p === '/api/pair/claim' && req.method === 'POST') {
       try {
         const b = await readJson(req);
-        return send(res, 200, pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey, remoteAddress: req.socket && req.socket.remoteAddress }));
+        const claimed = pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey, remoteAddress: req.socket && req.socket.remoteAddress });
+        const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
+        res.setHeader('Set-Cookie', `sg_t=${encodeURIComponent(claimed.token)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`);
+        return send(res, 200, claimed);
       } catch (e) { return send(res, e.status || 400, { error: e.message }); }
     }
 
