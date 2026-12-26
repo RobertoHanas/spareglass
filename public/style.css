@@ -642,7 +642,12 @@ body.tv .mac-key { flex: 1 1 18%; min-width: 130px; min-height: 98px; }
 .key .knote { display: block; font-size: 10px; color: var(--warn); margin-top: 3px; letter-spacing: .02em; }
 
 /* Phase 1: Needs-you stable grid, activity pills, context bar, striped unseen, folder identity */
-.pmark { font-size: 13px; margin-right: 7px; flex: 0 0 auto; line-height: 1; }
+.pmark { display: inline-flex; align-items: center; justify-content: center; width: 10px; height: 10px; margin-right: 7px; flex: 0 0 auto; color: var(--faint); }
+.pmark svg { display: block; width: 100%; height: 100%; }
+.pmark.p-work { color: var(--dim); }
+.pmark.p-warn { color: var(--warn); animation: pulse 1s infinite; }
+.pmark.p-err { color: var(--bad); }
+.pmark.p-unseen { color: var(--good); }
 .st-error .sdot { background: var(--bad); }
 .act-pill { font-size: 11px; border-radius: 6px; padding: 2px 7px; margin-left: 6px; color: var(--accent); background: rgba(124,196,255,.12); flex: 0 0 auto; white-space: nowrap; }
 .act-pill.warn { color: #111; background: var(--warn); font-weight: 500; }
@@ -676,7 +681,8 @@ body.tv .sub-pill { font-size: 14px; padding: 3px 8px; }
 body.tv .aprompt { font-size: 16px; }
 body.tv .ameta { font-size: 15px; }
 body.tv .ctx-bar { height: 7px; }
-body.tv .pmark { font-size: 18px; }
+body.tv .pmark { width: 12px; height: 12px; }
+body.tv.tablet .pmark { width: 10px; height: 10px; }
 
 /* Phase 2: question options, free-text reply, desk panel tuning */
 .qopts { display: flex; flex-wrap: wrap; margin: 8px -4px 0; }

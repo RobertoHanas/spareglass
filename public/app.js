@@ -818,9 +818,16 @@
     error: { icon: '✕', label: 'Error' },
   };
   function renderProjectMark(s) {
-    var id = s && s.identity;
-    if (!id) return '<span class="sdot"></span>';
-    return '<span class="pmark" style="color:' + esc(id.color) + '">' + esc(id.shape) + '</span>';
+    var st = s && s.status;
+    var needs = st === 'attention';
+    var err = st === 'error' || (s && s.activity === 'error');
+    var unseen = st === 'done' && s && s.unseen;
+    var working = st === 'working';
+    var cls = 'pmark' + (needs ? ' p-warn' : (err ? ' p-err' : (unseen ? ' p-unseen' : (working ? ' p-work' : ' p-idle'))));
+    var filled = needs || err || unseen;
+    return '<span class="' + cls + '"><svg viewBox="0 0 12 12" width="10" height="10">' +
+      '<circle cx="6" cy="6" r="4.2" fill="' + (filled ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.6"/>' +
+      '</svg></span>';
   }
   function renderActivityBadge(s) {
     if (s.status === 'attention') return '<span class="act-pill warn">! Asking</span>';
