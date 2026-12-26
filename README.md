@@ -25,6 +25,14 @@ Spareglass runs a small server on your Mac, PC or Linux box and gives every spar
 | ![Costs per tool and model](docs/screenshots/phone-costs.png) | ![A PostHog dashboard as tiles](docs/screenshots/phone-dashboard.png) |
 | ![The TV layout](docs/screenshots/tv.png) | ![Options, on every page](docs/screenshots/phone-options.png) |
 
+## What's new in v2.0
+
+- **60-second onboarding:** Zero-dep **QR code screen pairing** (scan from Options or `node server.js --urls --qr` to pair with `view`/`act`/`admin` scope), interactive **Setup & Integrations Wizard** (masked `.env` editor + live connection tests), 1-command installers (`scripts/install.sh` / `scripts/install.ps1` / `npx spareglass`), and safe in-UI self-update checks.
+- **Modular zero-build Plugin SDK:** Drop-in widgets in `modules/<id>/` and `data/modules/<id>/` (`manifest.json` + `server.js` + ES2017 `card.js`), scaffolded in 1 second with `node scripts/module.mjs init <id>`. See [`docs/plugins.md`](docs/plugins.md).
+- **Visual Editors & Role Presets:** Edit Macro Pad buttons & Business tickers directly in Options, pin/unpin up to 24 installed Mac apps with **`+ Apps`**, and switch screens in one tap (**Wall TV**, **Desk Phone**, **Macro Pad Only**, **Founder Brief**, **Minimal**).
+- **Founder Pulse Routines & Starter Modules:** **Auto-Caffeine while AI agents work**, one-tap **Call Mode**, zero-OAuth **Calendar ICS** (next meeting + Join link), **Weather** (Open-Meteo, no key), **Linear**, **Vercel Deployments**, and **Home Assistant** — all hidden until configured.
+- **Multi-Host Mesh, Local MCP & OLED Standby:** Aggregate peer Spareglass hosts over LAN/Tailscale (`config.peers`), connect AI agents via the local MCP stdio server ([`docs/mcp.md`](docs/mcp.md)), enable ultra-dim **OLED/TV Ambient Standby** with burn-in pixel shift, or deploy headless with `Dockerfile` / `docker-compose.yml`.
+
 ## Try it in 30 seconds
 
 ```bash
@@ -37,13 +45,25 @@ Open http://localhost:8787/?t=demo (add `&mode=tv` for the TV layout). The demo 
 
 ## Set it up for real
 
-Needs Node 18 or newer. It runs on macOS, Windows and Linux; the screens are just browsers, so nothing changes there.
+Needs Node 18 or newer. It runs on macOS, Windows, Linux, and Docker; the screens are just browsers, so nothing changes there.
 
+**One-command install (macOS / Linux):**
 ```bash
-cp .env.example .env                 # your API keys, all optional
+curl -fsSL https://raw.githubusercontent.com/RobertoHanas/spareglass/main/scripts/install.sh | sh
+```
+
+**Or from a checkout:**
+```bash
+cp .env.example .env                 # or configure in Options -> Setup Wizard
 cp config.example.json config.json   # projects, tickers, macro pages, integrations
 npm test
 npm run install-agent                # starts at login, restarts on crash, prints the links for your screens
+node server.js --urls --qr           # prints labeled LAN links + a scannable QR code
+```
+
+**Docker (Linux / Raspberry Pi / homelab):**
+```bash
+docker compose up -d
 ```
 
 Then open the printed link on each screen:
@@ -117,9 +137,10 @@ Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Sp
 | **Costs** | Estimated spend per tool (Claude Code, Codex, Gemini via Antigravity) today and over 7 days, plus the top models by cost |
 | **Agents** | Dedicated **Agents** section combining the Agent deck, Budget (5h/7d), Agent costs, and Agent tokens — with activity states, context %, estimated cost, turns, expandable subagent lists, striped finished-unseen state, Away mode permission answers (with prompt-id conflict check), `Esc` interrupt, confirmed stop, hide-until-change, terminal/folder jump, crash restore, and admin prompt queue |
 | **Macro pad** | Pages of big icon buttons (Focus, Media, Apps, Mac) — including a built-in **+ Apps** picker on macOS that scans `/Applications` so any user can pin/unpin up to 24 installed Mac apps right from the UI without editing JSON |
-| **This machine** | Live Power, CPU Load, and Memory meters plus icon control tiles with live state: **Mic ON/OFF**, **Speaker Volume % / Muted**, **Keep Awake (Caffeine)**, **Play/Pause**, **Dark/Light Mode**, **Brightness**, **Activity Monitor**, **Lock screen**, **Sleep display**, and **Screen options** |
+| **This machine** | Live Power, CPU Load, and Memory meters plus icon control tiles with live state: **Mic ON/OFF**, **Speaker Volume % / Muted**, **Keep Awake (Caffeine)**, **Call Mode**, **Play/Pause**, **Dark/Light Mode**, **Brightness**, **Activity Monitor**, **Lock screen**, **Sleep display**, and **Screen options** |
+| **Modules & Mesh** | Built-in zero-dep modules (**Calendar ICS**, **Weather**, **Linear**, **Vercel Deployments**, **Home Assistant**), user plugins in `data/modules/`, and **Mesh · Peers** for multi-host Tailscale setups (all hidden until configured) |
 
-Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Control**). Phones rotate through them; TVs auto-detect and show one section at a time as cards. Options lets you toggle **Dim at night**, adjust the **15%–100% luminosity slider**, keep the screen awake, go full screen, manage sounds, and pick which active pages that screen shows (unactivated integrations stay hidden).
+Pages are grouped into sections (**Now**, **Agents**, **Growth**, **Ship**, **Control**). Phones rotate through them; TVs auto-detect and show one section at a time as cards. Options lets you apply **Role Presets**, toggle **Dim at night**, **OLED Ambient standby**, **Auto-Caffeine while agents work**, adjust the **15%–100% luminosity slider**, pair screens via **QR code**, run the **Setup Wizard**, edit **Macro Pad & Tickers**, and pick which active pages that screen shows (unactivated integrations stay hidden).
 
 ## Built for old screens
 
@@ -149,21 +170,18 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 
 **What a screen can show.**
 
-- 4 PostHog dashboards, 12 tiles per dashboard (`src/posthog.js:239-248`), and 4 tiles on a page on a phone or 6 on the TV (`public/app.js:1154`). Tiles past 12 are dropped without a hint.
-- An insight draws as a number, a trend line, a funnel, bars or a small table. Other PostHog chart types show "This chart type shows in PostHog only" (`public/app.js:328`), and a trend keeps 4 series and its last 30 points.
-- GitHub lists the first 3 PRs of each list (`public/app.js:457-461`) while the counters above them count every one.
-- Agents shows 8 sessions, 5 on the TV (`public/app.js:945`), and the log reader keeps the newest 16 (`src/usage.js:362`).
-- 10 alerts at a time (`src/app.js:306`).
-- Nothing on the board is a link. The server works out the URL of a dashboard, an insight and a PR, but the screens never render it, so you cannot open what you are looking at from the screen.
+- 4 PostHog dashboards, up to 12 tiles per dashboard (4 per page on phones, 6 on TVs); dashboards with >12 insights display `12 of N tiles` in the header and list omitted insights with an **Open in PostHog ↗** link on the last page. Tap any insight tile for full stats & breakdowns.
+- GitHub shows the top 3 PRs per section inline with direct links, plus **`All N ↗`** buttons and clickable KPI tiles / repo chips opening the full scrollable PR & release list in a detail sheet.
+- Agents shows 8 sessions, 5 on the TV, and the log reader keeps the newest 16.
+- 10 alerts at a time.
 
 **What it needs on the network.**
 
 - It listens on `0.0.0.0:8787` by default, on every interface (`src/config.js`). `SPAREGLASS_HOST=127.0.0.1` keeps it on the machine.
 - The phone or TV has to be able to reach that machine: the same Wi-Fi, or Tailscale. Guest Wi-Fi that isolates clients, and separate VLANs, do not work.
-- The printed links include a name (`<hostname>.local` on macOS, the machine name on Windows) next to the IP links. macOS advertises `.local`; older Android does not resolve it, so use the IP link there. Linux gets the IP links only.
-- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context (`public/app.js:1374`, `2013`); a silent looping video is the fallback for keeping the screen on.
-- The agent hooks post to `127.0.0.1`, so they only work on the machine running the server.
-- Static files are served without the token; `/api/` needs it (`src/app.js:562-564`). The token rides in the screen URL as `?t=`, is copied into the manifest's `start_url` and is kept in an `sg_t` cookie, so it sits in browser history, cookies and the home-screen install.
+- `npm run url` labels each interface (`Wi-Fi (en0)`, `Bonjour (.local)`, `Tailscale`, `Virtual`) and puts Wi-Fi/LAN first; pass `--qr` for a scannable terminal QR code.
+- HTTPS comes only from Tailscale Serve. Without it there is no Screen Wake Lock, no service worker and no installable app on Android, because browsers require a secure context; a silent looping video is the fallback for keeping the screen on.
+- After reading `?t=` or claiming `?pair=<code>`, the client stores the token in `localStorage` and strips it from the browser address bar with `history.replaceState`.
 - The machine has to be awake with the process running. When it sleeps, screens keep the last data and show "<name> offline" until it comes back.
 
 **Integrations are read-only, while agent control is explicitly scoped.** Spareglass reads PostHog, Search Console, App Store Connect, GitHub, Paddle, Stripe, Supabase and tickers without writing back to them. For agents:
@@ -178,13 +196,15 @@ What Spareglass does not do, and what it needs around it. Each item below is che
 **The numbers are estimates.**
 
 - Token counts come from the agents' own logs, so a tool that writes no log shows nothing, and Cursor and Grok write no token counts at all, only activity (`src/usage.js:121-127`).
-- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js`), not your bill, and a model with no matching price rule counts as $0 in the total.
-- "Today" on the token and cost pages starts at the host's local midnight (`src/usage.js:20-25`); "today" on the PostHog pages follows the project's timezone in PostHog (`src/posthog.js:29-34`). On a Mac far from the project's timezone those are different days.
+- Costs are API list prices from `DEFAULT_PRICING` (`src/config.js`), not your bill; when any model has no matching price rule, the hero explicitly notes `· N unpriced` alongside the total.
+- Both local token/cost pages and PostHog Analytics queries evaluate "today" in the host's local timezone.
 
 ## Documentation
 
 - [Guide](docs/guide.md) — Agent Watcher and Away mode, PostHog projects and dashboards, the macro pad, ticker types, ops integrations, each screen type, the API, and code layout.
-- [Roadmap](ROADMAP.md) ([interactive HTML tracker](docs/roadmap.html)) — RICE + strategic alignment ranked backlog, phased plan, and non-goals.
+- [Plugin SDK](docs/plugins.md) — Zero-build local module architecture (`modules/` and `data/modules/`).
+- [Local MCP Server](docs/mcp.md) — Connect Claude Code, Antigravity, or Codex to Spareglass over stdio MCP.
+- [Roadmap](ROADMAP.md) ([interactive HTML tracker](docs/roadmap.html)) — Competitor analysis, RICE + strategic alignment ranked backlog, and phased plan.
 - [Ontology](docs/ontology.md) — entities, relations, and local-only rules (reading map for humans and AI agents).
 
 ## Contributing
