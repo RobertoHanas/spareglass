@@ -29,10 +29,42 @@ function appleEsc(s) {
 const SHELL_NAMES = ['login', 'zsh', 'bash', 'fish', 'sh', 'tcsh', 'csh', 'ksh', 'dash'];
 const NOT_AGENTS = `{"", ${SHELL_NAMES.flatMap((n) => [`"${n}"`, `"-${n}"`]).join(', ')}}`;
 
+export async function findTmuxPane(cwd, run = execFileP) {
+  const dir = cwd ? String(cwd).replace(/(.)\/+$/, '$1') : '';
+  if (!dir) return { status: 'not_found' };
+  let stdout = '';
+  try {
+    const r = await run('tmux', ['list-panes', '-a', '-F', '#{pane_id}\t#{pane_current_path}\t#{pane_current_command}'], { timeout: 4000 });
+    stdout = String((r && r.stdout) || '');
+  } catch {
+    return { status: 'unavailable' };
+  }
+  const matches = [];
+  let shellOnly = false;
+  for (const line of stdout.split('\n')) {
+    if (!line.trim()) continue;
+    const [paneId, pPath, pCmd] = line.split('\t');
+    const cleanPath = String(pPath || '').replace(/(.)\/+$/, '$1');
+    if (cleanPath !== dir) continue;
+    const cmd = String(pCmd || '').replace(/^-/, '').toLowerCase();
+    if (!cmd || SHELL_NAMES.includes(cmd)) { shellOnly = true; continue; }
+    matches.push(paneId);
+  }
+  if (matches.length === 1) return { status: 'found', paneId: matches[0] };
+  if (matches.length > 1) return { status: 'ambiguous' };
+  return { status: shellOnly ? 'no_agent' : 'not_found' };
+}
+
 export function focusTerminalScript(app, cwd, input = null) {
   const dir = cwd ? String(cwd).replace(/(.)\/+$/, '$1') : '';
   const name = String(app || 'iTerm');
   const iterm = /iterm/i.test(name);
+  const ghostty = /ghostty/i.test(name);
+  const warp = /warp/i.test(name);
+  if ((ghostty || warp) && !input) {
+    const targetApp = ghostty ? 'Ghostty' : 'Warp';
+    return `tell application "${targetApp}" to activate\nreturn "found"`;
+  }
   if (!iterm && !/terminal/i.test(name)) return null;
   const target = iterm ? 'iTerm' : 'Terminal';
   if (!dir) return input ? null : `tell application "${target}" to activate\nreturn "found"`;
@@ -95,7 +127,6 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
   const canType = plat.supports('keys') && (!defaultApp || focusTerminalScript(defaultApp, '/x') !== null);
 
   async function type(session, settings, verb, input) {
-    if (!plat.supports('keys')) throw httpError(501, `${name} ${verb} requires macOS System Events`);
     const app = defaultApp || settings.agentApp || 'iTerm';
     // Its agent may be gone, leaving a shell in the tab.
     if (session && (session.status === 'ended' || session.lost)) {
@@ -103,6 +134,25 @@ function makeInteractiveAdapter({ id, name, defaultApp, plat, run }) {
     }
     const cwd = session && session.cwd;
     if (!cwd || !path.isAbsolute(cwd)) throw httpError(409, 'No folder is known for this session, so nothing was sent');
+    // Try tmux first when agentApp is tmux or on non-macOS (cross-platform Linux + macOS support!)
+    if (/tmux/i.test(app) || !plat.supports('keys')) {
+      const tm = await findTmuxPane(cwd, run);
+      if (tm.status === 'found') {
+        if (input.key === 'escape') await run('tmux', ['send-keys', '-t', tm.paneId, 'Escape'], { timeout: 5000 });
+        else if (input.key === 'ctrl-c') await run('tmux', ['send-keys', '-t', tm.paneId, 'C-c'], { timeout: 5000 });
+        else {
+          await run('tmux', ['send-keys', '-t', tm.paneId, '-l', String(input.text || '')], { timeout: 5000 });
+          await run('tmux', ['send-keys', '-t', tm.paneId, 'Enter'], { timeout: 5000 });
+        }
+        return { ok: true, action: verb, via: 'tmux' };
+      }
+      if (/tmux/i.test(app)) {
+        if (tm.status === 'no_agent') throw httpError(409, 'that tmux pane is not running an agent, so nothing was sent');
+        if (tm.status === 'ambiguous') throw httpError(409, `More than one tmux pane matches ${cwd}, so nothing was sent`);
+        throw httpError(409, `No tmux pane found for ${cwd}, so nothing was sent`);
+      }
+    }
+    if (!plat.supports('keys')) throw httpError(501, `${name} ${verb} requires macOS System Events or tmux`);
     const script = focusTerminalScript(app, cwd, input);
     if (!script) throw httpError(409, `Spareglass cannot pick a session's tab in ${app}, so nothing was sent`);
     let out;

@@ -62,7 +62,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, hookStatus: null, updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -1038,10 +1038,10 @@
       while (bySlot[nextFree]) nextFree++;
       if (nextFree >= gridSize) return;
       seenLogIds[p.id] = true;
-      var active = Date.now() - p.lastActive < 5 * 60000;
+      var active = p.sessionState ? (p.sessionState === 'working') : (Date.now() - p.lastActive < 90000);
       var shortId = String(p.id || '').split(':').pop().slice(0, 6);
-      var proj = p.project || SRC_LABEL[p.source] || p.source;
-      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
+      var proj = p.title || p.project || SRC_LABEL[p.source] || p.source;
+      if (!p.title && p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       var s = {
         id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
         slot: nextFree, status: active ? 'working' : 'idle', activity: active ? 'thinking' : null,
@@ -1155,10 +1155,10 @@
       var key = p.source + '|' + (p.project || '');
       if (hooked[key] || seenId[p.id]) return;
       seenId[p.id] = true;
-      var active = Date.now() - p.lastActive < 5 * 60000;
+      var active = p.sessionState ? (p.sessionState === 'working') : (Date.now() - p.lastActive < 90000);
       var shortId = String(p.id || '').split(':').pop().slice(0, 6);
-      var proj = p.project || SRC_LABEL[p.source] || p.source;
-      if (p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
+      var proj = p.title || p.project || SRC_LABEL[p.source] || p.source;
+      if (!p.title && p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       live.push({
         id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
         status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
@@ -1831,7 +1831,7 @@
     h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
     if (d.focus) h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
     h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
-    h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp'], 'agentApp');
+    h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp', 'tmux'], 'agentApp');
     h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
     h += renderPosthogOptions(d);
     h += '<div class="sgroup">This screen</div>';
@@ -1873,6 +1873,12 @@
     h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
     if (isAdmin()) {
       h += renderPairingOptions();
+      var hs = state.hookStatus;
+      var hkHint = hs
+        ? ('Claude: ' + (hs.claude && hs.claude.installed ? 'installed ✓' : 'missing') + ' · Codex: ' + (hs.codex && hs.codex.installed ? 'installed ✓' : (hs.codex && hs.codex.dirExists ? 'missing' : 'not found')))
+        : 'Check or install Claude Code & Codex hooks for live alerts';
+      h += '<div class="srow"><div><div class="sl">Agent Hooks (Claude &amp; Codex)</div><div class="sh">' + esc(hkHint) + '</div></div>' +
+        '<button class="btn small" data-install-hooks="1">Install / Repair</button></div>';
       h += '<div class="sgroup">Setup &amp; Updates · admin</div>' +
         '<div class="srow"><div><div class="sl">Setup &amp; Integrations Wizard</div><div class="sh">Configure API keys, test connections, or apply a starter preset</div></div>' +
         '<button class="btn small" data-open-setup="1">Open wizard</button></div>' +
@@ -2021,6 +2027,7 @@
 
   function loadScreens() {
     if (!isAdmin()) return Promise.resolve();
+    api('/api/hooks/status').then(function (r) { state.hookStatus = r; if (state.sheet) renderSheet(); }).catch(function () { });
     return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () { });
   }
   function renderSetupWizardSheet() {
@@ -2357,7 +2364,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2398,6 +2405,12 @@
     switch (t.attr) {
       case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
       case 'ambient': state.ambientOn = false; state.lastInteraction = Date.now(); $('ambient').hidden = true; return;
+      case 'data-install-hooks':
+        return feedback(t.el, api('/api/hooks/install', 'POST', {}).then(function (r) {
+          state.hookStatus = r && r.status ? r.status : state.hookStatus;
+          toast({ level: 'info', kind: 'info', title: 'Hooks updated', body: 'Restart running Claude/Codex sessions to pick them up' });
+          if (state.sheet) renderSheet();
+        }));
       case 'data-expand-page':
         state.expandedPage = (state.expandedPage === v ? null : v);
         return render();

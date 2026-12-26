@@ -113,10 +113,32 @@ function backup(file) {
   return dest;
 }
 
-function main() {
-  const uninstall = process.argv.includes('--uninstall');
-  const home = os.homedir();
+export function inspectHooks(home = os.homedir()) {
+  const claudeFile = path.join(home, '.claude', 'settings.json');
+  let claude = { installed: false, file: claudeFile, exists: fs.existsSync(claudeFile), events: 0 };
+  if (claude.exists) {
+    try {
+      const s = JSON.parse(fs.readFileSync(claudeFile, 'utf8'));
+      const hooks = (s && s.hooks) || {};
+      const count = Object.keys(CLAUDE_EVENTS).filter((ev) => Array.isArray(hooks[ev]) && hooks[ev].some(isOurs)).length;
+      claude.events = count;
+      claude.installed = count === Object.keys(CLAUDE_EVENTS).length;
+    } catch { claude.error = 'invalid json'; }
+  }
 
+  const codexFile = path.join(home, '.codex', 'config.toml');
+  const codexDirExists = fs.existsSync(path.dirname(codexFile));
+  let codex = { installed: false, file: codexFile, exists: fs.existsSync(codexFile), dirExists: codexDirExists };
+  if (codex.exists) {
+    try {
+      const txt = fs.readFileSync(codexFile, 'utf8');
+      codex.installed = txt.includes(MARK);
+    } catch { codex.error = 'unreadable'; }
+  }
+  return { claude, codex };
+}
+
+export function installHooks({ home = os.homedir(), uninstall = false } = {}) {
   const claudeFile = path.join(home, '.claude', 'settings.json');
   let current = {};
   if (fs.existsSync(claudeFile)) current = JSON.parse(fs.readFileSync(claudeFile, 'utf8'));
@@ -124,26 +146,38 @@ function main() {
   const b1 = backup(claudeFile);
   fs.mkdirSync(path.dirname(claudeFile), { recursive: true });
   fs.writeFileSync(claudeFile, JSON.stringify(next, null, 2) + '\n');
-  console.log(`Claude Code: ${uninstall ? 'removed' : 'installed'} hooks in ${claudeFile}${b1 ? ` (backup ${path.basename(b1)})` : ''}`);
+  const out = {
+    claude: { status: uninstall ? 'removed' : 'installed', file: claudeFile, backup: b1 ? path.basename(b1) : null },
+    codex: { status: 'skipped', file: path.join(home, '.codex', 'config.toml'), backup: null },
+  };
 
   const codexFile = path.join(home, '.codex', 'config.toml');
   if (fs.existsSync(path.dirname(codexFile))) {
     const text = fs.existsSync(codexFile) ? fs.readFileSync(codexFile, 'utf8') : '';
     const r = mergeCodexToml(text, (chain) => codexNotifyLine(process.execPath, HOOK, chain), uninstall);
-    if (r.status === 'conflict') {
-      console.log(`Codex: ${codexFile} has a "notify" line Spareglass can't read, left untouched.`);
-      console.log(`  To use Spareglass, replace that line with:\n  ${codexNotifyLine()}`);
-    } else if (r.status === 'chained') {
+    out.codex.status = r.status;
+    if (r.status === 'chained' || (r.status !== 'conflict' && r.status !== 'unchanged')) {
       const b2 = backup(codexFile);
       fs.writeFileSync(codexFile, r.text.endsWith('\n') ? r.text : r.text + '\n');
-      console.log(`Codex: another program already used "notify"; Spareglass now runs first and then calls it, so both work${b2 ? ` (backup ${path.basename(b2)})` : ''}`);
-    } else if (r.status !== 'unchanged') {
-      const b2 = backup(codexFile);
-      fs.writeFileSync(codexFile, r.text.endsWith('\n') ? r.text : r.text + '\n');
-      console.log(`Codex: ${r.status} notify in ${codexFile}${b2 ? ` (backup ${path.basename(b2)})` : ''}`);
-    } else {
-      console.log('Codex: nothing to change');
+      out.codex.backup = b2 ? path.basename(b2) : null;
     }
+  }
+  return out;
+}
+
+function main() {
+  const uninstall = process.argv.includes('--uninstall');
+  const res = installHooks({ uninstall });
+  console.log(`Claude Code: ${res.claude.status} hooks in ${res.claude.file}${res.claude.backup ? ` (backup ${res.claude.backup})` : ''}`);
+  if (res.codex.status === 'conflict') {
+    console.log(`Codex: ${res.codex.file} has a "notify" line Spareglass can't read, left untouched.`);
+    console.log(`  To use Spareglass, replace that line with:\n  ${codexNotifyLine()}`);
+  } else if (res.codex.status === 'chained') {
+    console.log(`Codex: another program already used "notify"; Spareglass now runs first and then calls it, so both work${res.codex.backup ? ` (backup ${res.codex.backup})` : ''}`);
+  } else if (res.codex.status !== 'skipped' && res.codex.status !== 'unchanged') {
+    console.log(`Codex: ${res.codex.status} notify in ${res.codex.file}${res.codex.backup ? ` (backup ${res.codex.backup})` : ''}`);
+  } else {
+    console.log('Codex: nothing to change');
   }
   if (!uninstall) console.log('Restart running Claude Code / Codex sessions to pick up the hooks.');
 }

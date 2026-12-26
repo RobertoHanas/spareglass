@@ -15,6 +15,7 @@ import { checkUpdate, applyUpdate } from './updater.js';
 import { ModuleManager } from './modules.js';
 import { RoutineEngine } from './routines.js';
 import { MeshService } from './mesh.js';
+import { inspectHooks, installHooks } from '../scripts/install-hooks.mjs';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -323,6 +324,19 @@ export function createApp(config, deps = {}) {
   let inflight = null;
   const timers = [];
 
+  let lastTokensSig = '';
+  async function refreshAgentLogs() {
+    try {
+      const tk = await getTokens();
+      const sig = `${tk && tk.lastActivity || 0}:${tk && tk.today && tk.today.total || 0}:${tk && tk.sessions ? tk.sessions.length : 0}`;
+      if (sig !== lastTokensSig) {
+        lastTokensSig = sig;
+        state.tokens = tk;
+        events.send('agents', agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() });
+      }
+    } catch { /* ignore transient log read errors */ }
+  }
+
   function refresh() {
     if (inflight) return inflight;
     inflight = (async () => {
@@ -586,6 +600,19 @@ export function createApp(config, deps = {}) {
       if (!/^\d+$/.test(String(project))) throw Object.assign(new Error('project id required'), { status: 400 });
       return { project, dashboards: await posthog.dashboards(project) };
     }],
+    ['GET', /^\/api\/hooks\/status$/, 'admin', async () => inspectHooks()],
+    ['POST', /^\/api\/hooks\/install$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req).catch(() => ({}));
+      const result = installHooks({ uninstall: !!(b && b.uninstall) });
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: b && b.uninstall ? 'hooks.uninstall' : 'hooks.install' });
+      return { ok: true, result, status: inspectHooks() };
+    }],
+    ['GET', /^\/api\/agents\/([^/]+)\/timeline$/, 'view', async (req, res, m) => {
+      const id = decodeURIComponent(m[1]);
+      const items = usage.readSessionTimeline ? await usage.readSessionTimeline(id, 12) : [];
+      const live = agents.get(id);
+      return { id, items, session: live || null };
+    }],
     ['POST', /^\/api\/hooks\/claude$/, 'admin', async (req) => {
       const evt = await readJson(req);
       if (evt.hook_event_name === 'PermissionRequest') {
@@ -806,6 +833,7 @@ export function createApp(config, deps = {}) {
       every(60000, () => integrations.refresh());
       every(60000, () => modules.refresh());
       every(30000, () => mesh.refresh());
+      every(15000, () => refreshAgentLogs());
       every(config.refreshSeconds * 1000, refresh);
       every((config.tickerSeconds || 120) * 1000, () => tickers.refresh());
       if (ikuna) every(((ikunaCfg.pollSeconds) || 60) * 1000, refreshFocus);

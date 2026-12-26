@@ -292,6 +292,79 @@ export function sessionName(file) {
   return base;
 }
 
+export function inferLogSessionState(text, mtimeMs, now = Date.now()) {
+  const age = now - mtimeMs;
+  if (age < 45000) return 'working';
+  // Inspect the last non-empty JSON line to see if a tool call is still in flight vs completed assistant turn.
+  const lines = String(text || '').trim().split('\n');
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 8); i--) {
+    const s = lines[i].trim();
+    if (!s) continue;
+    try {
+      const j = JSON.parse(s);
+      const t = String(j.type || '').toLowerCase();
+      const role = String((j.message && j.message.role) || j.role || '').toLowerCase();
+      if (t === 'user' || role === 'user' || t === 'tool_use' || t === 'function_call') {
+        return age < 180000 ? 'working' : 'idle';
+      }
+      if (t === 'assistant' || role === 'assistant' || t === 'task_complete' || t === 'turn_complete') {
+        const content = j.message && j.message.content;
+        const hasToolUse = Array.isArray(content) && content.some((c) => c && c.type === 'tool_use');
+        if (hasToolUse) return age < 180000 ? 'working' : 'idle';
+        return 'idle';
+      }
+    } catch { /* skip malformed */ }
+  }
+  return age < 90000 ? 'working' : 'idle';
+}
+
+export function extractAntigravityTitle(filePath, text) {
+  // Try first user message in transcript or nearby task.md heading.
+  const lines = String(text || '').split('\n').slice(0, 60);
+  for (const line of lines) {
+    if (!line.includes('USER_REQUEST') && !line.includes('"role":"user"')) continue;
+    try {
+      const j = JSON.parse(line);
+      const raw = JSON.stringify(j);
+      const m = raw.match(/<USER_REQUEST>\\n?([^<]{3,100})/);
+      if (m && m[1]) return m[1].replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    } catch { /* ignore */ }
+  }
+  return null;
+}
+
+export function extractTimeline(text, limit = 12) {
+  const items = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    const ts = Date.parse(j.timestamp || j.ts || '') || null;
+    if (j.type === 'user' && j.message && !j.isMeta) {
+      let s = typeof j.message.content === 'string' ? j.message.content : '';
+      if (!s && Array.isArray(j.message.content)) {
+        const p = j.message.content.find((x) => x && x.type === 'text' && x.text);
+        if (p) s = p.text;
+      }
+      s = s.replace(/<\/?scheduled-task\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
+      if (s && !/^<(system-reminder|command-|local-command|task-notification)/i.test(s)) {
+        items.push({ kind: 'prompt', text: s.slice(0, 140), ts });
+      }
+    } else if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
+      for (const blk of j.message.content) {
+        if (blk && blk.type === 'tool_use') {
+          const inp = blk.input || {};
+          const detail = inp.command || inp.file_path || inp.path || inp.pattern || inp.query || '';
+          items.push({ kind: 'tool', tool: blk.name || 'tool', text: String(detail).replace(/\s+/g, ' ').trim().slice(0, 140), ts });
+        }
+      }
+    } else if (j.type === 'event_msg' && j.payload && j.payload.type === 'user_message' && j.payload.message) {
+      items.push({ kind: 'prompt', text: String(j.payload.message).replace(/\s+/g, ' ').trim().slice(0, 140), ts });
+    }
+  }
+  return items.slice(-limit).reverse();
+}
+
 export class UsageCollector {
   constructor({ claudeDirs = [], codexDir = null, antigravityDirs = [], activity = {}, lookbackDays = 14, pricing = [], now = () => Date.now() } = {}) {
     this.claudeDirs = claudeDirs.map(expandHome);
@@ -330,6 +403,8 @@ export class UsageCollector {
             size: f.size,
             entries: job.parse(text),
             lastPrompt: job.parse === parseClaudeFile ? extractLastPrompt(text) : null,
+            title: job.parse === parseAntigravityFile ? extractAntigravityTitle(f.path, text) : null,
+            stateHint: inferLogSessionState(text, f.mtimeMs, now),
           };
           this.cache.set(f.path, c);
         }
@@ -341,13 +416,17 @@ export class UsageCollector {
           const today = own.filter((e) => dayKey(e.ts) === todayKey);
           const totalTokens = own.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0);
           const totalCost = own.reduce((a, e) => a + costOf(e, this.pricing), 0);
+          const sessionState = (now - f.mtimeMs < 45000) ? 'working' : (c.stateHint === 'working' && now - f.mtimeMs < 180000 ? 'working' : 'idle');
           sessions.push({
             id: `${last.source}:${sessionName(f.path)}`,
             source: last.source,
             project: cwd ? path.basename(cwd.cwd) : (last.source === 'antigravity' ? 'Antigravity' : null),
+            title: c.title || null,
             cwd: cwd ? cwd.cwd : null,
             model: last.model,
             lastActive: Math.max(f.mtimeMs, last.ts),
+            sessionState,
+            filePath: f.path,
             tokens: totalTokens,
             tokensToday: today.reduce((a, e) => a + e.input + e.output + e.cacheWrite + e.cacheRead, 0),
             cost: Math.round(totalCost * 100) / 100,
@@ -362,7 +441,22 @@ export class UsageCollector {
     const activity = await this.collectActivity(now);
     for (const [name, a] of Object.entries(activity)) for (const sess of a.recent || []) sessions.push({ ...sess, source: name });
     sessions.sort((a, b) => b.lastActive - a.lastActive);
-    return { ...aggregate(entries, { pricing: this.pricing, now, days: this.days }), files: live.size, activity, sessions: sessions.slice(0, 16) };
+    this._sessionFiles = new Map(sessions.filter((s) => s.filePath).map((s) => [s.id, s.filePath]));
+    return {
+      ...aggregate(entries, { pricing: this.pricing, now, days: this.days }),
+      files: live.size,
+      activity,
+      sessions: sessions.slice(0, 16).map(({ filePath, ...rest }) => rest),
+    };
+  }
+
+  async readSessionTimeline(sessionId, limit = 12) {
+    const filePath = this._sessionFiles && this._sessionFiles.get(sessionId);
+    if (!filePath) return [];
+    try {
+      const text = await fs.readFile(filePath, 'utf8');
+      return extractTimeline(text, limit);
+    } catch { return []; }
   }
 
   async collectActivity(now) {
