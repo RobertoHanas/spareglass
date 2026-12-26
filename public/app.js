@@ -2639,7 +2639,7 @@
     if (!mode && big) mode = 'tv';
     if (mode === 'tv') document.body.classList.add('tv');
 
-    if (pendingPairCode && !token) {
+    if (pendingPairCode) {
       var codeToClaim = pendingPairCode;
       pendingPairCode = '';
       if (window.history && history.replaceState) {
