@@ -4,6 +4,9 @@
   "description": "Ambient dashboard served from your Mac, PC or Linux box to old phones and TVs: AI agent tokens, costs and sessions, PostHog, revenue tickers, releases, GitHub, and a macro pad.",
   "type": "module",
   "private": true,
+  "bin": {
+    "spareglass": "./server.js"
+  },
   "engines": {
     "node": ">=18.17"
   },

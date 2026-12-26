@@ -9,6 +9,9 @@ import { readFileSync } from 'node:fs';
 import { UsageCollector } from './usage.js';
 import { PosthogService } from './posthog.js';
 import { collectSystem, listInstalledApps } from './system.js';
+import { qrSvg } from './qr.js';
+import { readEnvStatus, writeEnvPatch, testIntegrationConnection, SETUP_PRESETS } from './setup.js';
+import { checkUpdate, applyUpdate } from './updater.js';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -444,8 +447,37 @@ export function createApp(config, deps = {}) {
       return next;
     }],
     ['GET', /^\/api\/screens$/, 'admin', async () => ({ screens: pairing.listScreens(), audit: pairing.auditLog(30) })],
-    ['POST', /^\/api\/screens\/pair$/, 'admin', async (req) => pairing.createPairingCode(await readJson(req))],
+    ['POST', /^\/api\/screens\/pair$/, 'admin', async (req) => {
+      const created = pairing.createPairingCode(await readJson(req));
+      const port = (server.address() && server.address().port) || config.port;
+      const primary = lanUrlEntries(port, '', plat.id)[0];
+      const baseHost = primary ? primary.url.replace(/\/\?t=.*$/, '') : `http://127.0.0.1:${port}`;
+      const pairUrl = `${baseHost}/?pair=${encodeURIComponent(created.code)}`;
+      return { ...created, pairUrl, qrSvg: qrSvg(pairUrl, { size: 176 }) };
+    }],
     ['POST', /^\/api\/screens\/([^/]+)\/revoke$/, 'admin', async (req, res, m, auth) => pairing.revokeScreen(decodeURIComponent(m[1]), auth)],
+    ['GET', /^\/api\/setup\/status$/, 'admin', async () => ({
+      env: await readEnvStatus(config.root, config.env || process.env),
+      presets: SETUP_PRESETS,
+    })],
+    ['POST', /^\/api\/setup\/env$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const updated = await writeEnvPatch(config.root, b && b.values ? b.values : b, config.env || process.env);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'setup.env', detail: updated.join(', ') });
+      integrations.refresh({ force: true }).catch(() => {});
+      refresh().catch(() => {});
+      return { ok: true, updated, env: await readEnvStatus(config.root, config.env || process.env) };
+    }],
+    ['POST', /^\/api\/setup\/test$/, 'admin', async (req) => {
+      const b = await readJson(req);
+      return testIntegrationConnection(String(b && b.name || ''), { env: config.env || process.env, cfg: config });
+    }],
+    ['GET', /^\/api\/update\/check$/, 'admin', async () => checkUpdate({ root: config.root, run })],
+    ['POST', /^\/api\/update\/apply$/, 'admin', async (req, res, m, auth) => {
+      const out = await applyUpdate({ root: config.root, run });
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'system.update', detail: out.output.slice(0, 80) });
+      return out;
+    }],
     ['GET', /^\/api\/posthog\/catalog$/, 'admin', async () => {
       if (!posthog.configured()) return { configured: false, projects: [] };
       const projects = await posthog.projects(true);

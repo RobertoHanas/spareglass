@@ -1,16 +1,22 @@
 #!/usr/bin/env node
 import { loadConfig } from './src/config.js';
 import { createApp, lanUrlEntries, tailscaleUrls } from './src/app.js';
+import { qrAscii } from './src/qr.js';
 
 const config = loadConfig();
 
 if (process.argv.includes('--urls')) {
+  const entries = lanUrlEntries(config.port, config.token);
   console.log('Open one of these on the phone or TV:\n');
-  for (const e of lanUrlEntries(config.port, config.token)) console.log(`  ${e.url}  (${e.label})`);
+  for (const e of entries) console.log(`  ${e.url}  (${e.label})`);
   const ts = await tailscaleUrls(config.port, config.token);
   if (ts.length) {
     console.log('\nFrom anywhere, on devices signed in to your Tailscale:\n');
     for (const u of ts) console.log('  ' + u);
+  }
+  if (process.argv.includes('--qr') && entries[0]) {
+    console.log(`\nScan to open (${entries[0].label}):\n`);
+    console.log(qrAscii(entries[0].url));
   }
   console.log(`\nTV layout: auto-detected on Smart TVs (or add &mode=tv).`);
   process.exit(0);

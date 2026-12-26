@@ -50,6 +50,7 @@
       history.replaceState(null, '', cleanUrl);
     } catch (e) { /* ignore */ }
   }
+  var pendingPairCode = qs.pair || '';
   if (qs.server) store.set('spareglass.server', qs.server);
   if (qs.mode) store.set('spareglass.mode', qs.mode);
   if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
@@ -60,7 +61,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -1566,6 +1567,7 @@
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
       else if (state.appPicker) renderAppPickerSheet();
+      else if (state.setupWizard) renderSetupWizardSheet();
       else renderSheet();
     }
   }
@@ -1743,7 +1745,17 @@
       h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
     });
     h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
-    if (isAdmin()) h += renderPairingOptions();
+    if (isAdmin()) {
+      h += renderPairingOptions();
+      h += '<div class="sgroup">Setup &amp; Updates · admin</div>' +
+        '<div class="srow"><div><div class="sl">Setup &amp; Integrations Wizard</div><div class="sh">Configure API keys, test connections, or apply a starter preset</div></div>' +
+        '<button class="btn small" data-open-setup="1">Open wizard</button></div>';
+      var ui = state.updateInfo;
+      h += '<div class="srow"><div><div class="sl">Spareglass updates' + (ui && ui.updateAvailable ? ' <span class="badge">update available</span>' : '') + '</div>' +
+        '<div class="sh">' + (ui ? (ui.error ? esc(ui.error) : (ui.updateAvailable ? 'Local ' + esc(ui.localSha) + ' → Remote ' + esc(ui.remoteSha) : 'Up to date (' + esc(ui.localSha || ui.version || 'main') + ')')) : 'Checks GitHub main without touching .env or config.json') + '</div></div>' +
+        '<div class="schips"><button class="btn small" data-check-update="1">Check</button>' +
+        (ui && ui.updateAvailable && !ui.dirty ? '<button class="btn small approve" data-apply-update="1">Update</button>' : '') + '</div></div>';
+    }
     var ab = d.about || {};
     if (ab.name) {
       // AGPL-3.0 section 13: people using Spareglass over the network can get its source.
@@ -1760,8 +1772,10 @@
       '<div class="schips"><button class="schip" data-pair-create="view|TV board">Pair TV (view)</button>' +
       '<button class="schip" data-pair-create="act|Desk phone">Pair Phone (act)</button></div></div>';
     if (state.pairCode && state.pairCode.expiresAt > Date.now()) {
-      h += '<div class="srow"><div><div class="sl">Pairing code: <code>' + esc(state.pairCode.code) + '</code></div>' +
-        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ') · enter this code on the new screen</div></div></div>';
+      h += '<div class="srow pair-qr-row"><div class="pair-qr-box">' + (state.pairCode.qrSvg || '') + '</div>' +
+        '<div><div class="sl">Scan QR or enter code: <code>' + esc(state.pairCode.code) + '</code></div>' +
+        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ') · one-time code</div>' +
+        (state.pairCode.pairUrl ? '<div class="sh"><code>' + esc(state.pairCode.pairUrl) + '</code></div>' : '') + '</div></div>';
     }
     var sc = state.screens && state.screens.screens;
     if (sc && sc.length) {
@@ -1881,11 +1895,57 @@
     if (!isAdmin()) return Promise.resolve();
     return api('/api/screens').then(function (r) { state.screens = r; if (state.sheet) renderSheet(); }).catch(function () { });
   }
-  function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.sheet = true; renderSheet(); loadScreens(); }
-  function openDashTile(key) { state.detailGithub = null; state.appPicker = false; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
-  function openGithubView(view) { state.detailTile = null; state.appPicker = false; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function renderSetupWizardSheet() {
+    var sd = state.setupData;
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>Setup &amp; Integrations Wizard</span>' +
+      '<button class="btn small" data-close-sheet="1">Done</button></div>';
+    if (!sd) {
+      h += '<div class="muted">Loading setup status…</div></div>';
+      $('sheet').innerHTML = h;
+      $('sheet').hidden = false;
+      return;
+    }
+    h += '<div class="sgroup">1. Starter screen preset</div><div class="schips wrap">';
+    (sd.presets || []).forEach(function (pr) {
+      h += '<button class="schip" data-setup-preset="' + esc(pr.pages == null ? 'all' : pr.pages) + '" title="' + esc(pr.desc) + '">' + esc(pr.name) + '</button>';
+    });
+    h += '</div><div class="sgroup">2. Integration keys (.env · saved with chmod 600)</div>';
+    h += '<form id="setup-env-form">';
+    (sd.env || []).forEach(function (item) {
+      h += '<div class="setup-field"><label>' + esc(item.label) +
+        (item.configured ? ' <span class="badge ok">set · ' + esc(item.hint) + '</span>' : ' <span class="badge">unset</span>') + '</label>' +
+        '<input type="' + (item.secret ? 'password' : 'text') + '" name="' + esc(item.key) + '" placeholder="' + esc(item.configured ? 'Leave blank to keep current' : item.placeholder) + '" autocomplete="off" /></div>';
+    });
+    h += '<div class="setup-btns"><button class="btn approve" type="button" data-setup-save="1">Save keys &amp; refresh</button></div></form>';
+    h += '<div class="sgroup">3. Test live connections</div><div class="schips wrap">';
+    ['posthog', 'github', 'appStore', 'stripe'].forEach(function (k) {
+      var res = state.setupTests[k];
+      var cls = res ? (res.ok ? ' on' : '') : '';
+      h += '<button class="schip' + cls + '" data-setup-test="' + k + '">Test ' + k + (res ? (res.ok ? ' ✓' : ' ✗') : '') + '</button>';
+    });
+    h += '</div>';
+    Object.keys(state.setupTests).forEach(function (k) {
+      var r = state.setupTests[k];
+      h += '<div class="sh ' + (r.ok ? '' : 'badtxt') + '">' + esc(k) + ': ' + esc(r.ok ? r.detail : r.error) + '</div>';
+    });
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
+  }
+
+  function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.sheet = true; renderSheet(); loadScreens(); }
+  function openDashTile(key) { state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
+  function openGithubView(view) { state.detailTile = null; state.appPicker = false; state.setupWizard = false; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function openSetupWizard() {
+    state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = true; state.setupTests = {}; state.sheet = true;
+    renderSetupWizardSheet();
+    api('/api/setup/status').then(function (r) {
+      state.setupData = r;
+      if (state.sheet && state.setupWizard) renderSetupWizardSheet();
+    }).catch(function () {});
+  }
   function openAppPicker() {
-    state.detailTile = null; state.detailGithub = null; state.appPicker = true; state.appFilter = ''; state.sheet = true;
+    state.detailTile = null; state.detailGithub = null; state.setupWizard = false; state.appPicker = true; state.appFilter = ''; state.sheet = true;
     renderAppPickerSheet();
     api('/api/apps').then(function (r) {
       state.installedApps = (r && r.apps) ? r.apps : [];
@@ -1895,7 +1955,7 @@
       if (state.sheet && state.appPicker) renderAppPickerSheet();
     });
   }
-  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; $('sheet').hidden = true; }
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
@@ -2120,7 +2180,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2170,6 +2230,41 @@
       case 'data-dash-tile': return openDashTile(v);
       case 'data-gh-view': return openGithubView(v);
       case 'data-open-apps': return openAppPicker();
+      case 'data-open-setup': return openSetupWizard();
+      case 'data-setup-preset':
+        store.set('spareglass.pages', v === 'all' ? '' : v);
+        toast({ level: 'info', kind: 'info', title: 'Preset applied', body: 'Screen pages updated' });
+        return render();
+      case 'data-setup-save': {
+        var form = $('setup-env-form');
+        if (!form) return;
+        var vals = {};
+        var inputs = form.querySelectorAll('input[name]');
+        for (var i = 0; i < inputs.length; i++) {
+          if (inputs[i].value && inputs[i].value.trim()) vals[inputs[i].name] = inputs[i].value.trim();
+        }
+        return feedback(t.el, api('/api/setup/env', 'POST', { values: vals }).then(function (r) {
+          if (state.setupData && r && r.env) state.setupData.env = r.env;
+          if (state.sheet && state.setupWizard) renderSetupWizardSheet();
+          toast({ level: 'info', kind: 'info', title: 'Saved to .env', body: 'Integrations refreshing' });
+        }), true);
+      }
+      case 'data-setup-test':
+        return feedback(t.el, api('/api/setup/test', 'POST', { name: v }).then(function (r) {
+          state.setupTests[v] = r;
+          if (state.sheet && state.setupWizard) renderSetupWizardSheet();
+        }));
+      case 'data-check-update':
+        return feedback(t.el, api('/api/update/check').then(function (r) {
+          state.updateInfo = r;
+          if (state.sheet) renderSheet();
+        }));
+      case 'data-apply-update':
+        return feedback(t.el, api('/api/update/apply', 'POST', {}).then(function () {
+          toast({ level: 'info', kind: 'info', title: 'Updated!', body: 'Restart Spareglass to run the new version' });
+          state.updateInfo = null;
+          if (state.sheet) renderSheet();
+        }));
       case 'data-open-app': return feedback(t.el, api('/api/apps/open', 'POST', { name: v }));
       case 'data-app-reset': return setSetting('pinnedApps', null).then(function () { if (state.sheet && state.appPicker) renderAppPickerSheet(); });
       case 'data-app-toggle': {
@@ -2336,6 +2431,7 @@
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
       else if (state.appPicker) renderAppPickerSheet();
+      else if (state.setupWizard) renderSetupWizardSheet();
       else renderSheet();
     }
   }
@@ -2356,6 +2452,29 @@
     var big = Math.min(window.innerWidth, window.innerHeight) >= 700 && !('ontouchstart' in window);
     if (!mode && big) mode = 'tv';
     if (mode === 'tv') document.body.classList.add('tv');
+
+    if (pendingPairCode && !token) {
+      var codeToClaim = pendingPairCode;
+      pendingPairCode = '';
+      if (window.history && history.replaceState) {
+        try { history.replaceState(null, '', location.pathname + (location.hash || '')); } catch (e) { /* ignore */ }
+      }
+      var devName = isSmartTv ? 'Smart TV' : (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : (/Android/.test(navigator.userAgent) ? 'Android' : 'Browser'));
+      fetch(base + '/api/pair/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: codeToClaim, name: devName }),
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.token) {
+          token = j.token;
+          store.set('spareglass.token', token);
+          boot();
+        } else {
+          showSetup();
+        }
+      }).catch(function () { showSetup(); });
+      return;
+    }
 
     if (!token) { showSetup(); return; }
     linkManifest();

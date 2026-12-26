@@ -579,6 +579,14 @@ body.tv .csvg { width: 28px; height: 28px; margin-bottom: 8px; }
 .app-search { width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: inherit; font-size: 14px; padding: 9px 12px; margin-bottom: 12px; outline: none; }
 .app-search:focus { border-color: var(--accent); }
 .app-chips { max-height: 55vh; overflow-y: auto; }
+.pair-qr-row { align-items: center; }
+.pair-qr-box { flex: 0 0 auto; margin-right: 14px; background: #fff; padding: 6px; border-radius: 10px; line-height: 0; }
+.setup-field { margin: 8px 0; }
+.setup-field label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.setup-field input { width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); border-radius: 9px; color: var(--text); font: inherit; font-size: 13px; padding: 8px 10px; outline: none; }
+.setup-field input:focus { border-color: var(--accent); }
+.setup-btns { margin: 12px 0; }
+.badge.ok { background: rgba(95,211,154,.16); color: var(--good); }
 body.tv .mmhead { font-size: 14px; }
 body.tv .mmhead b { font-size: 18px; }
 body.tv .mac-key { flex: 1 1 18%; min-width: 130px; min-height: 98px; }
