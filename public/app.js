@@ -55,7 +55,8 @@
   if (qs.mode) store.set('spareglass.mode', qs.mode);
   if (qs.pages) store.set('spareglass.pages', qs.pages === 'all' ? '' : qs.pages);
   var isSmartTv = /Tizen|SMART-TV|Web0S|BRAVIA|AppleTV|CrKey|HbbTV/i.test(navigator.userAgent || '');
-  var mode = qs.mode || store.get('spareglass.mode') || (isSmartTv ? 'tv' : '');
+  var isTablet = /iPad/i.test(navigator.userAgent || '') || (Math.min(window.innerWidth, window.innerHeight) >= 700 && ('ontouchstart' in window || navigator.maxTouchPoints > 1));
+  var mode = qs.mode || store.get('spareglass.mode') || (isSmartTv || isTablet ? 'tv' : '');
 
   var prefs = loadPrefs();
   var $ = function (id) { return document.getElementById(id); };
@@ -1760,6 +1761,10 @@
     if (canAct()) {
       h += toggleRow('Allow approvals on this screen', prefs.approveHere, 'data-pref="approveHere"', 'Off by default on TVs so shared screens cannot approve agent tool calls');
     }
+    h += '<div class="srow"><div class="sl">Layout mode</div><div class="schips">' +
+      '<button class="schip' + (mode === 'tv' ? ' on' : '') + '" data-layout-mode="tv">Grid (iPad / TV)</button>' +
+      '<button class="schip' + (mode !== 'tv' ? ' on' : '') + '" data-layout-mode="phone">Single card</button>' +
+      '</div></div>';
     h += '<div class="srow"><div class="sl">Luminosity</div><div class="lum-wrap">' +
       '<input class="lum-slider" type="range" min="15" max="100" step="5" value="' + esc(prefs.brightness) + '" data-pref-range="brightness" aria-label="Screen luminosity" />' +
       '<span class="lum-val" id="lum-val">' + esc(prefs.brightness) + '%</span></div></div>';
@@ -2305,7 +2310,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2347,6 +2352,14 @@
       case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
       case 'ambient': state.ambientOn = false; state.lastInteraction = Date.now(); $('ambient').hidden = true; return;
       case 'data-enter-ambient': closeSheet(); state.ambientOn = true; renderAmbient(); return;
+      case 'data-layout-mode':
+        mode = v === 'tv' ? 'tv' : 'phone';
+        store.set('spareglass.mode', mode);
+        document.body.classList.toggle('tv', mode === 'tv');
+        document.body.classList.toggle('tablet', mode === 'tv' && isTablet);
+        render();
+        if (state.sheet) renderSheet();
+        return;
       case 'sheet': if (ev.target.id === 'sheet') closeSheet(); return;
       case 'data-dot': return setPage(Number(v));
       case 'data-goto': $('toast').hidden = true; state.peekUntil = Date.now() + 60000; renderTakeover(); return goTo(v);
@@ -2635,9 +2648,12 @@
 
   // ---------- boot ----------
   function boot() {
-    var big = Math.min(window.innerWidth, window.innerHeight) >= 700 && !('ontouchstart' in window);
+    var big = Math.min(window.innerWidth, window.innerHeight) >= 700;
     if (!mode && big) mode = 'tv';
-    if (mode === 'tv') document.body.classList.add('tv');
+    if (mode === 'tv') {
+      document.body.classList.add('tv');
+      if (isTablet) document.body.classList.add('tablet');
+    }
 
     if (pendingPairCode) {
       var codeToClaim = pendingPairCode;

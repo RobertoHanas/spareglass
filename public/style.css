@@ -348,6 +348,33 @@ body.tv .aname { font-size: 22px; }
 body.tv .amsg, body.tv .pdetail { font-size: 17px; }
 body.tv .tval { font-size: 42px; }
 body.tv .tlabel, body.tv .tsub { font-size: 15px; }
+/* iPad / touch tablet multi-card tuning (keeps 2x2 / 3-col cards crisp without wall-TV giant text) */
+body.tv.tablet { --pad: 18px; }
+body.tv.tablet #clock { font-size: 64px; letter-spacing: -2px; }
+body.tv.tablet #date { font-size: 16px; margin-left: 14px; }
+body.tv.tablet #status { font-size: 13px; padding-right: 48px; }
+body.tv.tablet #sections { margin-left: 16px; }
+body.tv.tablet .sec { font-size: 15px; padding: 5px 11px; }
+body.tv.tablet #pages { margin-top: 14px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+body.tv.tablet .page { flex: 1 1 44%; min-width: 280px; margin: 0 12px 12px 0; padding: 16px; border-radius: 16px; }
+body.tv.tablet #pages.rows-2 .page, body.tv.tablet #pages.rows-3 .page { height: auto; min-height: 240px; }
+body.tv.tablet .label { font-size: 13px; }
+body.tv.tablet .big { font-size: 46px; }
+body.tv.tablet .unit, body.tv.tablet .delta { font-size: 15px; }
+body.tv.tablet .stat .v { font-size: 20px; }
+body.tv.tablet .stat .k { font-size: 10px; }
+body.tv.tablet .fword { font-size: 26px; }
+body.tv.tablet .fsub, body.tv.tablet .goal-text { font-size: 13px; }
+body.tv.tablet .focus-hero .ring { width: 96px; height: 96px; }
+body.tv.tablet .dname { font-size: 13px; }
+body.tv.tablet .dval { font-size: 28px; }
+body.tv.tablet .dunit, body.tv.tablet .dlegend, body.tv.tablet .fstep, body.tv.tablet .dtable { font-size: 12px; }
+body.tv.tablet .gh-kpi b { font-size: 26px; }
+body.tv.tablet .gh-pr, body.tv.tablet .gh-rel { font-size: 13px; }
+body.tv.tablet .mac-key { flex: 1 1 28%; min-width: 96px; min-height: 78px; }
+body.tv.tablet .csvg { width: 22px; height: 22px; margin-bottom: 5px; }
+body.tv.tablet .gear { width: 42px; height: 42px; top: 12px; right: 14px; }
+
 body.tv .focus-hero .ring { width: 112px; height: 112px; }
 body.tv .fword { font-size: 32px; }
 body.tv .fsub, body.tv .goal-text { font-size: 15px; }
