@@ -1,110 +1,102 @@
-# Spareglass Roadmap
+# Spareglass Roadmap (v2.0)
 
-> **Core principles** ([`docs/ontology.md`](docs/ontology.md)): local-only · no account/cloud/telemetry · zero-dependency Node · ES2017 web UI for old phones & TVs.
+> **Core principles** ([`docs/ontology.md`](docs/ontology.md)): local-only · no account/cloud/telemetry · zero-dependency Node · ES2017 web UI for old phones & Smart TVs · modular & effortless to set up.
 
-## Progress at a glance
+## 1. Where Spareglass Stands Today
 
-| Phase | Focus | Status | Progress |
+All **v1.0 foundation phases** (Phases 1–4) are **shipped on `main`** (`126/126` tests passing, `0` open bugs):
+- Optical Lens **Agent deck**, **5h/7d Usage limits**, per-screen **pairing scopes** (`view`/`act`/`admin`) + audit log, harness adapters, crash restore, prompt queue, Smart TV auto-detect.
+- **Growth & Ship** cards: PostHog analytics + app-badged dashboards with clickable detail sheets, Google Search Console, App Store Connect, Sparkle, Release blockers, interactive GitHub PR/repo/release sheets.
+- **Control**: Live Mac Power/CPU/Memory meters, live **Mic ON/OFF**, **Volume % / Muted**, **Keep Awake (Caffeine)**, and built-in searchable **`+ Apps`** launcher.
+
+**What holds Spareglass back for new users & contributors right now:**
+1. **Onboarding friction:** First-time setup still requires cloning git, copying `.env.example` / `config.example.json`, hand-editing JSON, and typing a LAN URL on a phone or TV.
+2. **Codebase modularity:** `public/app.js` is ~2,425 lines in a single file and `src/integrations.js` (516 lines) hardcodes 5 integrations instead of a pluggable module contract.
+
+---
+
+## 2. Competitor Landscape & Positioning
+
+| Competitor | Category | What they do well | Where they fall short vs Spareglass |
 |---|---|---|---|
-| **Phase 1 — Now** | Read-only glanceability & stable Needs-you board | **Done** (`feat/phase-1-needs-you`) | `6 / 6` |
-| **Phase 2 — Next** | Per-screen pairing scopes & safe remote answers | **Questions open** (`feat/phase-2-pairing-and-control`) | `3 / 4` |
-| **Phase 3 — Soon** | Harness adapters, subagents & session control | **Done** (`feat/phase-3-harnesses-and-control`) | `5 / 5` |
-| **Phase 4 — Later** | Crash restore, notifications, TLS & prompt queue | **Done** (`feat/phase-4-resilience-and-queue`) | `4 / 4` |
-| **Icebox** | Low-priority / reconsider | Parked | `5 items` |
+| **`dockly`** (`Dharma-09/dockly`) | Desk dashboard + PC deck | One-line install, Claude Code monitor, GitHub PRs, CPU/RAM, calendars, touch macros | Python stack, desk-phone only (no Smart TV mode, no business/revenue/release ops) |
+| **`phonebox`** (`ersinkoc/phonebox`) | Old phone/tablet desk panel | 160+ widgets, 35 templates, USB/Wi-Fi pairing, Allow/Deny for Claude Code | Heavy widget runtime, no Smart TV / 2018-browser ES2017 support, no founder ship/release stack |
+| **`agents-deck`** (`brushknight/agents-deck`) | AI agent mission control | Strong agent status glanceability, token costs, permission prompts, menu bar | Agent-only (no analytics, revenue, GitHub/App Store release ops, or Mac macro deck) |
+| **`Klikor` / `Macro Deck` / `Touch Portal`** | Wireless macro deck | QR-code pairing, visual button/profile editor, unlimited custom macros | Macro pad only — no live AI agent monitoring, costs, or business/ship telemetry |
+| **`TRMNL` / `Tesserae` / `Glance` / `Homepage`** | Modular ambient dashboards | Clean pluggable widget architecture, YAML/UI layouts, calm ambient displays | Read-only displays — no interactive agent approvals, terminal jumps, or Mac controls |
+
+### Strategic Positioning (Spareglass's Moat)
+Spareglass is the **only zero-dependency, local-only, old-device-native (2018 Android + Smart TVs) "AI Founder Mission Control"** unifying **AI Agents + Business/Growth + Ship/Release + Live Mac Control** in one modular server.
 
 ---
 
-## Phase 1 — Now · Read-only glanceability `6/6`
+## 3. Feature Matrix: Must-Have · Nice-to-Have · Unique Differentiation
 
-Zero new security surface; immediately upgrades every spare phone and TV.
+### Must-Have (Table Stakes for Easy Setup & Modularity)
+- **QR Code Screen Pairing** — Scan on phone/TV to pair in 2 seconds with chosen scope (`view`/`act`/`admin`).
+- **Interactive First-Run Setup & Integrations Wizard** — Configure `.env` keys (with live "Test" button), pick a starter preset, and install agent hooks in the browser — zero hand-edited JSON on day 1.
+- **Modular Widget & Integration Architecture (`modules/`)** — Split `public/app.js` and `src/integrations.js` into self-contained, zero-dep modules (`server.js` + `card.js` + `manifest.json`).
+- **One-Command Install & Safe Self-Update** — `npx spareglass` / `curl` installer + in-UI update notice that preserves `.env`, `config.json`, and `data/`.
+- **Visual Macro Pad & Ticker Editor** — Create, reorder, icon-pick, color-code, and test macro buttons & business tickers in the UI.
 
-- [x] **Needs-you page + stable grid slots** (`priority 94/100`) — Fixed server-assigned spots across phone, TV, and browser; shows working, asking, error, and finished-unseen agents (5s grace on clear), plus recent sessions from the logs in free slots.
-- [x] **Finished-unseen state** (`priority 93/100`) — Striped tile until focused, marked seen, or tasked; persists in `data/agents.json` across restarts.
-- [x] **Context %, cost, turns & last prompt** (`priority 90/100`) — Progress bar (orange at `>= 85%`), session tokens, estimated USD cost, turn count, and truncated last prompt.
-- [x] **Activity states** (`priority 87/100`) — Clear icon + text status (`thinking`, `reading`, `editing`, `running`, `searching`, `planning`, `delegating`, `compacting`, `error`).
-- [x] **Demo fleet simulator** (`priority 86/100`) — Scripted fixture (`demo/fleet.mjs`) exercising every state with made-up data and zero keys.
-- [x] **Project identity by folder** (`priority 81/100`) — Deterministic color + shape hash per working folder, with `config.projectColors` overrides.
+### Nice-to-Have (High Delight & Broader Adoption)
+- **Per-Screen Layout Profiles & Role Presets** — One-tap presets (`Wall TV`, `Desk Phone`, `Macro Pad`, `Founder Brief`, `Minimal Clock`) + card ordering per screen.
+- **Calendar & Next-Meeting Ambient Card (ICS)** — Zero-OAuth private `.ics` URL showing next meeting countdown + Join link + quick Mic Mute.
+- **Community Integration Modules** — Weather (Open-Meteo, no key), Linear issues, Vercel/Cloudflare deploys, Sentry/uptime, Home Assistant webhooks.
+- **OLED / TV Ambient Screensaver Mode** — Ultra-low-glare standby clock with subtle agent pulse dot & next meeting.
+- **Docker & Headless Linux / Raspberry Pi Package** — Official `Dockerfile` + `docker-compose.yml` for homelabs & Pis.
 
----
-
-## Phase 2 — Next · Security & safe remote answers `3/4`
-
-- [x] **Pairing scopes (`view` / `act` / `admin`) + audit log** (`priority 89/100`) — Replace single shared token and global Away switch; pair & name screens once, revoke anytime. TV = `view`, desk phone = `act`, desktop browser = `admin`.
-- [x] **Surface tuning** (`priority 87/100`) — Tuned layouts for landscape desk phone (ES2017), view-only big-type TV board, and full desktop browser admin view.
-- [x] **Answer permissions** (`priority 87/100`) — Allow or deny from the phone, prompt-id conflict check to refuse stale answers. *(Requires: Pairing scopes)*
-- [ ] **Answer questions**: The server can hold a question and take an answer, but Claude Code has no `QuestionRequest` hook, so nothing sends it one yet.
-
----
-
-## Phase 3 — Soon · Control & extensibility `5/5`
-
-- [x] **Harness adapter contract** (`priority 80/100`) — Pluggable interface per tool (capabilities, focus terminal, interrupt, stop, resume, send prompt) with fake harness tests. Claude Code & Codex first.
-- [x] **Subagents detail list** (`priority 77/100`) — Expandable list of each subagent's type and status *(count badge & parent-stays-working already in Phase 1)*.
-- [x] **Interrupt (`Esc`) & Stop session** (`priority 77/100`) — Separate actions with confirmation on stop, gated behind `act` scope and audit logged. *(Requires: Pairing scopes)*
-- [x] **Jump to terminal / editor** (`priority 73/100`) — Focus the session's terminal tab (iTerm by folder path, Terminal by title) and clear unseen.
-- [x] **Hide agent tile** (`priority 72/100`) — Hide a tile until its state changes while the session keeps running.
+### Unique Differentiation (Category-Defining)
+- **Cross-Signal "Founder Pulse" Routines** — Automations only Spareglass can run because it sees Agents + Focus + Ship + Audio + Revenue together (e.g. *auto-arm Caffeine while an agent is working*, *one-tap Call Mode*, *alert TV on failing PR or MRR jump*).
+- **Zero-Build Local Plugin SDK** — Drop a folder into `modules/` (or `spareglass module add <repo>`) and automatically get config validation, SSE updates, ES2017 TV/phone rendering, and Options toggles — zero bundler.
+- **Multi-Host Agent & Machine Mesh (Tailscale)** — Watch agents, costs, and vitals across multiple Macs/Linux boxes on one wall TV.
+- **Local MCP Server (`spareglass mcp`)** — Let Claude Code / Antigravity / Codex push custom status cards, ask structured questions on your phone, or alert your TV via a scoped local MCP endpoint.
 
 ---
 
-## Phase 4 — Later `4/4`
+## 4. v2.0 Phased Roadmap
 
-- [x] **Crash / reboot restore** (`priority 70/100`) — List lost agents after host reboot and ask to resume Claude conversations in their original folder and slot.
-- [x] **Opt-in notifications** (`priority 66/100`) — Needs-you only by default (off until enabled); click opens the agent card.
-- [x] **TLS and access hardening** (`priority 65/100`) — HTTPS through Tailscale Serve, optional loopback-only admin, foreign `Origin` rejected. No per-device certificates; device-key binding exists in the API only.
-- [x] **Prompt & prompt queue** (`priority 59/100`) — Send a prompt to an idle agent or queue one per turn while working; never auto-answer questions. *(Requires: Pairing scopes + audit)*
+> Scoring: **Reach (20%)** + **Impact (25%)** + **Confidence (15%)** + **Ease (15%)** + **Strategic Alignment (25%)** = **0–100%**.
 
----
+### Phase 5 — Effortless Onboarding (Pick Up in 60 Seconds)
+- [ ] **QR Code Screen Pairing** (`priority 96/100` · *Must-Have*) — Pure zero-dep inline SVG QR code in Options, `/setup`, and startup CLI; pick `view`/`act`/`admin` scope and scan to pair a phone or TV instantly.
+- [ ] **Interactive First-Run Setup & Integrations Wizard** (`priority 94/100` · *Must-Have*) — Browser wizard at `/setup` for starter presets (AI Coder, Indie Founder, Desk Deck), `.env` secret entry with live "Test connection" buttons, and 1-click agent hook setup.
+- [ ] **One-Command Install & Safe Self-Update** (`priority 88/100` · *Must-Have*) — Single-line install (`npx` / shell script) and non-destructive update check in Options that never touches `.env`, `config.json`, or `data/`.
 
-## Icebox (parked)
+### Phase 6 — Modular Architecture & Visual Builders
+- [ ] **Modular Widget & Integration Architecture (`modules/`)** (`priority 92/100` · *Must-Have*) — Extract hardcoded integrations (`src/integrations.js`) and card renderers (`public/app.js`) into clean, auto-discovered `modules/<id>/` folders with a tiny ES2017 client registry.
+- [ ] **Visual Macro Pad & Ticker Editor** (`priority 86/100` · *Must-Have*) — In-browser editor to add, edit, reorder, icon/color-pick, and test macro buttons & business tickers without editing `config.json` (builds on [`docs/proposed-macro-onboarding.md`](docs/proposed-macro-onboarding.md)).
+- [ ] **Zero-Build Local Plugin SDK & Module Loader** (`priority 85/100` · *Differentiator*) — Documented module contract (`manifest.json`, `collect()`, `routes()`, `render()`) + `modules/` drop-in folder so third-party widgets work with zero npm/bundler step.
 
-- [ ] **Local MCP endpoint for orchestrators** (`priority 56/100`) — Scoped hashed token, list/answer/prompt/interrupt with full audit.
-- [ ] **Multi-machine federation** (`priority 52/100`) — Watch agents across other hosts over Tailscale.
-- [ ] **Native Mac menu bar deck** (`priority 52/100`) — Compact macOS menu bar mirror of tiles *(drifts from zero-dep web wedge)*.
-- [ ] **Multiple Claude accounts + handoff** (`priority 51/100`) — Color-coded accounts and conversation handoff when usage runs out.
-- [ ] **Token-level skins & web-only agent map** (`priority 41/100`) — Cosmetic skins from existing token counts; desktop-only link graph.
+### Phase 7 — Cross-Signal Intelligence & Daily Utility
+- [ ] **Cross-Signal "Founder Pulse" Routines** (`priority 89/100` · *Differentiator*) — Built-in & configurable local routines: auto-Caffeine while agents work, one-tap Call Mode (mute music + mic toggle + meeting app), and cross-card alert rules.
+- [ ] **Per-Screen Layout Profiles & Role Presets** (`priority 82/100` · *Nice-to-Have*) — One-tap screen roles (`Wall TV`, `Desk Phone`, `Macro Pad`, `Founder Brief`, `Minimal`) with per-screen card ordering.
+- [ ] **Calendar & Next-Meeting Ambient Card (ICS)** (`priority 80/100` · *Nice-to-Have*) — Zero-OAuth private `.ics` feed showing today's schedule, "Next meeting in Xm" countdown, Join link, and quick Mic Mute.
+- [ ] **Starter Community Modules Pack** (`priority 78/100` · *Nice-to-Have*) — First modular plugins using the new SDK: Weather (Open-Meteo, zero API key), Linear issues, Vercel/Cloudflare deploy status, and Home Assistant webhooks.
+
+### Phase 8 — Mesh, MCP & Ambient Polish
+- [ ] **Multi-Host Agent & Machine Mesh (Tailscale)** (`priority 76/100` · *Differentiator*) — Aggregate agents, token costs, and vitals from multiple Spareglass nodes over Tailscale onto one screen.
+- [ ] **Local MCP Server (`spareglass mcp`)** (`priority 75/100` · *Differentiator*) — Scoped local MCP endpoint allowing AI agents to post status cards, send alerts, or ask structured questions on your phone/TV.
+- [ ] **OLED / TV Ambient Screensaver Mode** (`priority 74/100` · *Nice-to-Have*) — Ultra-dim standby clock with burn-in pixel shift, next meeting, and live agent pulse indicator.
+- [ ] **Docker & Headless Raspberry Pi / Homelab Image** (`priority 70/100` · *Nice-to-Have*) — Official `Dockerfile` + `docker-compose.yml` for always-on Linux/NAS/Pi deployments.
 
 ---
 
 ## Non-goals
-
 - **Custom hardware / ESP32 / firmware / Bluetooth pairing** — Spareglass is for screens you already own.
-- **Stack rewrites (Go, Flutter, bundlers)** — Stays zero-dependency Node + ES2017 web pages.
+- **Stack rewrites (Go, Flutter, React/Webpack bundlers)** — Stays zero-dependency Node + ES2017 web UI.
 - **Cloud accounts, hosted sync, or telemetry** — Local-only stays the promise.
-- **Remote prompting or MCP before pairing scopes** — A wall TV must never be an unauthenticated terminal remote.
 - **Owning or spawning every agent session** — Watches sessions you already run (opt-in resume only).
 
 ---
 
 <details>
-<summary><strong>Scoring breakdown (0–100% RICE + Strategic Alignment)</strong></summary>
+<summary><strong>Completed v1.0 Archive (Phases 1–4 · 17/18 Done)</strong></summary>
 
-Each item is scored `1–10` on five weighted criteria:
-**Reach (20%)** + **Impact (25%)** + **Confidence (15%)** + **Ease (15%)** + **Strategic Alignment (25%)** = **0–100%**.
-
-| Rank | Initiative | R | I | C | Ease | Align | Score |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | Needs-you page + stable grid slots | 10 | 10 | 9 | 7 | 10 | **94%** |
-| 2 | Finished-unseen state | 9 | 8 | 10 | 10 | 10 | **93%** |
-| 3 | Context %, cost, turns & last prompt | 9 | 8 | 9 | 9 | 10 | **90%** |
-| 4 | Pairing scopes (`view`/`act`/`admin`) + audit | 9 | 10 | 8 | 6 | 10 | **89%** |
-| 5 | Surface tuning (desk / TV / browser) | 9 | 8 | 9 | 7 | 10 | **87%** |
-| 6 | Answer permissions | 8 | 10 | 8 | 6 | 10 | **87%** |
-| 7 | Activity states | 9 | 6 | 9 | 10 | 10 | **87%** |
-| 8 | Demo fleet simulator | 8 | 6 | 10 | 10 | 10 | **86%** |
-| 9 | Project identity by folder | 8 | 6 | 10 | 10 | 8 | **81%** |
-| 10 | Harness adapter contract | 7 | 8 | 8 | 6 | 10 | **80%** |
-| 11 | Subagents detail list | 7 | 8 | 8 | 7 | 8 | **77%** |
-| 12 | Interrupt (`Esc`) & Stop session | 7 | 8 | 8 | 7 | 8 | **77%** |
-| 13 | Jump to terminal / editor | 7 | 6 | 8 | 8 | 8 | **73%** |
-| 14 | Hide agent tile | 6 | 4 | 10 | 10 | 8 | **72%** |
-| 15 | Crash / reboot restore | 5 | 8 | 7 | 6 | 8 | **70%** |
-| 16 | Opt-in notifications | 6 | 6 | 8 | 8 | 6 | **66%** |
-| 17 | TLS and access hardening | 5 | 8 | 6 | 4 | 8 | **65%** |
-| 18 | Prompt & prompt queue | 5 | 8 | 6 | 3 | 6 | **59%** |
-| 19 | Local MCP endpoint for orchestrators | 3 | 8 | 6 | 4 | 6 | **56%** |
-| 20 | Multi-machine federation | 3 | 8 | 5 | 2 | 6 | **52%** |
-| 21 | Native Mac menu bar deck | 5 | 6 | 8 | 3 | 4 | **52%** |
-| 22 | Multiple Claude accounts + handoff | 3 | 6 | 6 | 4 | 6 | **51%** |
-| 23 | Token-level skins & web-only agent map | 3 | 4 | 8 | 5 | 2 | **41%** |
+- **Phase 1 — Now (`6/6` Done):** Needs-you Optical Lens grid & stable slots, finished-unseen persistence, context %/cost/turns/last prompt, activity states, demo fleet simulator, deterministic folder identity.
+- **Phase 2 — Next (`3/4` Done):** Pairing scopes (`view`/`act`/`admin`) + audit log, surface tuning, permission allow/deny with prompt-id check. *(Remaining: Claude Code `QuestionRequest` hook — upstream hook not yet available.)*
+- **Phase 3 — Soon (`5/5` Done):** Harness adapter contract, subagents detail list, `Esc` interrupt & confirmed stop, terminal/editor jump, hide tile until change.
+- **Phase 4 — Later (`4/4` Done):** Crash/reboot restore, opt-in notifications, TLS & origin hardening, admin prompt & prompt queue.
+- **v1.1 Polish (Done):** Dedicated Agents tab + 5h/7d Usage limits, Websites pulse on Now, Smart TV auto-detect, Dim at night + luminosity slider, PostHog app badges + clickable tile detail sheets, interactive GitHub PR/repo/release sheet, live Mac audio/mic/caffeine controls, built-in searchable `+ Apps` launcher, and all bugs #1–#12 resolved.
 
 </details>
