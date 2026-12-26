@@ -62,7 +62,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -584,11 +584,13 @@
       '<button class="gh-kpi' + (failN ? ' bad' : ' ok') + '" data-gh-view="failing"><b>' + esc(fmt(failN)) + '</b><span>Failing</span></button>' +
       '</div>';
 
+    var isExp = state.expandedPage === 'github';
+    var prLim = isExp ? 8 : 3;
     function prSection(title, list, viewKey, cls) {
       if (!list.length) return '';
       var o = '<div class="gh-sec"><div class="gh-sechead ' + (cls || '') + '"><span>' + esc(title) + '</span>' +
-        '<button class="gh-more" data-gh-view="' + esc(viewKey) + '">' + (list.length > 3 ? 'All ' + list.length + ' ↗' : list.length) + '</button></div>';
-      list.slice(0, 3).forEach(function (p) {
+        '<button class="gh-more" data-gh-view="' + esc(viewKey) + '">' + (list.length > prLim ? 'All ' + list.length + ' ↗' : list.length) + '</button></div>';
+      list.slice(0, prLim).forEach(function (p) {
         var shortRepo = p.repo.split('/')[1] || p.repo;
         o += '<a class="gh-pr" href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
           '<span class="gh-repo">' + esc(shortRepo) + '</span>' +
@@ -1047,10 +1049,13 @@
       if (nextFree > maxSlot) maxSlot = nextFree;
     });
 
+    var askN = list.filter(function (s) { return s.status === 'attention'; }).length;
+    var wrkN = list.filter(function (s) { return s.status === 'working'; }).length;
+    var unsN = list.filter(function (s) { return s.status === 'done' && s.unseen; }).length;
     var h = '<div class="card agents needs-page"><div class="label">Agent deck' +
-      '<span class="meta">' + (counts.attention || 0) + ' asking · ' + (counts.working || 0) + ' working' +
-      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') +
-      (!counts.attention && !counts.working && list.length ? ' · ' + list.length + ' recent' : '') + scopeNote + '</span></div>';
+      '<span class="meta">' + askN + ' asking · ' + wrkN + ' working' +
+      (unsN ? ' · ' + unsN + ' unseen' : '') +
+      (list.length ? ' · ' + list.length + ' total' : '') + scopeNote + '</span></div>';
     if (canAct()) {
       h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
         '<span class="knob"></span>Away mode</button></div>';
@@ -1170,7 +1175,8 @@
     }
     var hooked = ((a && a.sessions) || []).length > 0;
     h += '<div class="agent-list">';
-    sessions.slice(0, mode === 'tv' ? 5 : 8).forEach(function (s) {
+    var maxAg = (state.expandedPage === 'agents') ? 12 : (mode === 'tv' ? 5 : 8);
+    sessions.slice(0, maxAg).forEach(function (s) {
       var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
       h += '<div class="agent st-' + s.status + ucls + '"><div class="agent-top">' + renderProjectMark(s) +
         '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
@@ -1612,15 +1618,24 @@
     if (mode === 'tv') {
       if (secs.indexOf(state.tvSection) < 0) state.tvSection = secs[0];
       pages = pages.filter(function (p) { return p.section === state.tvSection; });
+      if (state.expandedPage) {
+        var exp = pages.filter(function (p) { return p.id === state.expandedPage; });
+        if (exp.length) pages = exp;
+        else state.expandedPage = null;
+      }
     }
     state.pageIds = pages.map(function (p) { return p.id; });
     state.pageSections = pages.map(function (p) { return p.section; });
     var idx = currentId ? state.pageIds.indexOf(currentId) : -1;
     state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
     var n = pages.length;
-    $('pages').className = n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1');
+    $('pages').className = state.expandedPage ? 'rows-1 expanded-wrap' : (n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1'));
     $('pages').innerHTML = pages.map(function (p, i) {
-      return '<section class="page' + (i === state.page ? ' active' : '') + '" data-page-id="' + p.id + '">' + p.html + '</section>';
+      var expBtn = mode === 'tv'
+        ? '<button class="card-expand" data-expand-page="' + esc(p.id) + '" title="' + (state.expandedPage === p.id ? 'Back to overview grid' : 'Expand card') + '">' +
+          (state.expandedPage === p.id ? '⤡ Overview' : '⤢') + '</button>'
+        : '';
+      return '<section class="page' + (i === state.page ? ' active' : '') + (state.expandedPage === p.id ? ' expanded' : '') + '" data-page-id="' + p.id + '">' + expBtn + p.html + '</section>';
     }).join('');
     renderSections();
     renderDots();
@@ -1652,6 +1667,7 @@
   }
 
   function goSection(i) {
+    state.expandedPage = null;
     if (mode === 'tv') { state.tvSection = i; state.page = 0; render(); return; }
     var j = state.pageSections.indexOf(i);
     if (j >= 0) setPage(j);
@@ -2315,7 +2331,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2356,6 +2372,9 @@
     switch (t.attr) {
       case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
       case 'ambient': state.ambientOn = false; state.lastInteraction = Date.now(); $('ambient').hidden = true; return;
+      case 'data-expand-page':
+        state.expandedPage = (state.expandedPage === v ? null : v);
+        return render();
       case 'data-enter-ambient': closeSheet(); state.ambientOn = true; renderAmbient(); return;
       case 'data-layout-mode':
         mode = v === 'tv' ? 'tv' : 'phone';
