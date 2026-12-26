@@ -12,6 +12,7 @@ import { collectSystem, listInstalledApps } from './system.js';
 import { qrSvg } from './qr.js';
 import { readEnvStatus, writeEnvPatch, testIntegrationConnection, SETUP_PRESETS } from './setup.js';
 import { checkUpdate, applyUpdate } from './updater.js';
+import { ModuleManager } from './modules.js';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -223,31 +224,27 @@ export function createApp(config, deps = {}) {
   };
 
   // ---- Actions + macro pad ----
-  const macroPages = normalizeMacro(config.macro);
-  const actionDefs = (config.actions || []).concat(
-    ...macroPages.map((p) => p.buttons.map((b) => ({ ...b, macroOnly: true }))));
-  const actions = deps.actions || createActions(actionDefs, {
-    run,
-    platform: plat,
-    custom: {
-      focus: async (def) => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.arm(def.minutes); await refreshFocus(); },
-      'focus-cancel': async () => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.cancel(); await refreshFocus(); },
-      caffeine: async () => {
-        if (plat.family !== 'darwin') throw Object.assign(new Error('macOS only'), { status: 501 });
-        let running = false;
-        try { await run('pgrep', ['-x', 'caffeinate'], { timeout: 1500 }); running = true; } catch { running = false; }
-        if (running) {
-          await run('pkill', ['-x', 'caffeinate'], { timeout: 2000 }).catch(() => {});
-        } else {
-          const child = spawn('caffeinate', ['-d', '-i'], { detached: true, stdio: 'ignore' });
-          child.unref();
-        }
-      },
+  let macroPages = normalizeMacro(config.macro);
+  const customActions = {
+    focus: async (def) => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.arm(def.minutes); await refreshFocus(); },
+    'focus-cancel': async () => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.cancel(); await refreshFocus(); },
+    caffeine: async () => {
+      if (plat.family !== 'darwin') throw Object.assign(new Error('macOS only'), { status: 501 });
+      let running = false;
+      try { await run('pgrep', ['-x', 'caffeinate'], { timeout: 1500 }); running = true; } catch { running = false; }
+      if (running) {
+        await run('pkill', ['-x', 'caffeinate'], { timeout: 2000 }).catch(() => {});
+      } else {
+        const child = spawn('caffeinate', ['-d', '-i'], { detached: true, stdio: 'ignore' });
+        child.unref();
+      }
     },
-  });
-  // Buttons this platform cannot run still show, marked, so the pad never
-  // looks broken without saying why.
-  const macro = macroPages.map((p) => ({
+  };
+  const buildActions = () => createActions(
+    (config.actions || []).concat(...macroPages.map((p) => p.buttons.map((b) => ({ ...b, macroOnly: true })))),
+    { run, platform: plat, custom: customActions },
+  );
+  const buildMacroView = () => macroPages.map((p) => ({
     name: p.name,
     buttons: p.buttons.map((b) => {
       const out = { id: b.id, label: b.label || b.id, icon: b.icon || '', color: b.color || '' };
@@ -256,6 +253,18 @@ export function createApp(config, deps = {}) {
       return out;
     }),
   }));
+  let actions = deps.actions || buildActions();
+  let macro = buildMacroView();
+
+  async function patchConfigFile(mutator) {
+    const cfgPath = path.join(config.root, 'config.json');
+    let raw = {};
+    try { raw = JSON.parse(await fs.readFile(cfgPath, 'utf8')); } catch { /* new file */ }
+    mutator(raw);
+    const tmp = `${cfgPath}.tmp.${process.pid}`;
+    await fs.writeFile(tmp, JSON.stringify(raw, null, 2) + '\n');
+    await fs.rename(tmp, cfgPath);
+  }
 
   // ---- PostHog ----
   const posthog = deps.posthogService || new PosthogService({ cfg: config.posthog || {}, settings, days: config.lookbackDays });
@@ -279,6 +288,14 @@ export function createApp(config, deps = {}) {
     resolveProject: (ref) => posthog.resolveProject(ref),
     run,
     platform: plat.id,
+  });
+
+  // ---- Modular plugins (built-in modules/ + user data/modules/) ----
+  const modules = deps.modules || new ModuleManager({
+    root: config.root,
+    cfg: config,
+    env: config.env || process.env,
+    log,
   });
 
   // ---- Heavy sources ----
@@ -335,6 +352,7 @@ export function createApp(config, deps = {}) {
       focus: ikuna ? focusState : null,
       tickers: tickers.results,
       integrations: integrations.state,
+      modules: modules.state,
       alerts: events.alerts.slice(0, 10),
       settings: settings(),
     };
@@ -409,7 +427,7 @@ export function createApp(config, deps = {}) {
     ['GET', /^\/api\/data$/, 'view', async (req, res, m, auth) => { if (!state.generatedAt) await refresh(); return snapshot(auth); }],
     ['GET', /^\/api\/stream$/, 'view', (req, res, m, auth) => { events.attach(req, res, auth.id); return undefined; }],
     ['POST', /^\/api\/refresh$/, 'act', async () => {
-      await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true })]);
+      await Promise.all([refresh(), tickers.refresh(), refreshFocus(), integrations.refresh({ force: true }), modules.refresh({ force: true })]);
       return { ok: true, generatedAt: state.generatedAt };
     }],
     ['POST', /^\/api\/action\/([\w.-]+)$/, 'act', async (req, res, m, auth) => {
@@ -477,6 +495,33 @@ export function createApp(config, deps = {}) {
       const out = await applyUpdate({ root: config.root, run });
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'system.update', detail: out.output.slice(0, 80) });
       return out;
+    }],
+    ['GET', /^\/api\/config\/editors$/, 'admin', async () => ({
+      macroPages: macroPages.map((p) => ({ name: p.name, buttons: p.buttons })),
+      tickers: Array.isArray(config.tickers) ? config.tickers : [],
+    })],
+    ['POST', /^\/api\/config\/macro$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const pages = normalizeMacro({ pages: Array.isArray(b && b.pages) ? b.pages : [] });
+      await patchConfigFile((raw) => { raw.macro = { pages }; });
+      config.macro = { pages };
+      macroPages = pages;
+      if (!deps.actions) actions = buildActions();
+      macro = buildMacroView();
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'config.macro', detail: `${pages.length} pages` });
+      events.send('refreshed', { generatedAt: Date.now() });
+      return { ok: true, macro };
+    }],
+    ['POST', /^\/api\/config\/tickers$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const list = Array.isArray(b && b.tickers) ? b.tickers.slice(0, 20) : [];
+      await patchConfigFile((raw) => { raw.tickers = list; });
+      config.tickers = list;
+      tickers.defs = list;
+      await tickers.refresh();
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'config.tickers', detail: `${list.length} tickers` });
+      events.send('refreshed', { generatedAt: Date.now() });
+      return { ok: true, tickers: tickers.results };
     }],
     ['GET', /^\/api\/posthog\/catalog$/, 'admin', async () => {
       if (!posthog.configured()) return { configured: false, projects: [] };
@@ -624,6 +669,7 @@ export function createApp(config, deps = {}) {
     if (!p.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method' });
       if (p === '/manifest.webmanifest') return serveManifest(res, url.searchParams);
+      if (p === '/modules.js') return send(res, 200, modules.clientBundle(), 'application/javascript; charset=utf-8');
       if (p === '/' || p === '/index.html') return serveIndex(req, res, url.searchParams);
       return serveStatic(res, p);
     }
@@ -694,11 +740,14 @@ export function createApp(config, deps = {}) {
         server.listen(port, host, resolve);
       });
       const actual = server.address().port;
+      await modules.load().catch(() => {});
       refresh().catch(() => {});
       tickers.refresh().catch(() => {});
       refreshFocus().catch(() => {});
       integrations.refresh().catch(() => {});
+      modules.refresh().catch(() => {});
       every(60000, () => integrations.refresh());
+      every(60000, () => modules.refresh());
       every(config.refreshSeconds * 1000, refresh);
       every((config.tickerSeconds || 120) * 1000, () => tickers.refresh());
       if (ikuna) every(((ikunaCfg.pollSeconds) || 60) * 1000, refreshFocus);

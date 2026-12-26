@@ -1,0 +1,9 @@
+{
+  "id": "hello-module",
+  "name": "Hello Module",
+  "section": "now",
+  "description": "Minimal copy-paste starter plugin for Spareglass",
+  "env": [],
+  "refreshSeconds": 300,
+  "version": "1.0.0"
+}

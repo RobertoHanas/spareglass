@@ -61,7 +61,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, updateInfo: null, installedApps: null, appFilter: '', audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -1489,6 +1489,15 @@
     return list.indexOf(id) >= 0 || (group && list.indexOf(group) >= 0);
   }
 
+  var MODULE_CARDS = {};
+  window.Spareglass = {
+    registerCard: function (id, fn) {
+      MODULE_CARDS[id] = fn;
+      if (state.data) safeRender();
+    },
+    esc: esc, fmt: fmt, money: money, stat: stat, spark: spark, ago: ago, hm: hm,
+  };
+
   function buildPages(d) {
     var pages = [];
     function add(id, group, html) {
@@ -1498,6 +1507,21 @@
       var ki = KEY_ORDER[k];
       pages.push({ id: id, html: html, section: sec == null ? 0 : sec, keyOrder: ki == null ? 99 : ki, order: pages.length });
     }
+    var mods = d.modules && d.modules.list ? d.modules.list : [];
+    var modData = d.modules && d.modules.data ? d.modules.data : {};
+    mods.forEach(function (m) {
+      var st = modData[m.id];
+      if (!st || !st.configured) return;
+      var fn = MODULE_CARDS[m.id];
+      if (!fn) return;
+      var html = '';
+      try { html = fn(st, window.Spareglass); } catch (e) { html = '<div class="card"><div class="label">' + esc(m.name) + '</div><div class="error">' + esc(e.message) + '</div></div>'; }
+      if (!html) return;
+      var secIdx = 0;
+      for (var si = 0; si < SECTIONS.length; si++) if (SECTIONS[si].id === m.section) { secIdx = si; break; }
+      if (!pageAllowed('mod-' + m.id, m.id)) return;
+      pages.push({ id: 'mod-' + m.id, html: html, section: secIdx, keyOrder: 50, order: pages.length });
+    });
     add('tokens', null, renderTokens(d.tokens, d.errors));
     add('costs', null, renderCosts(d.tokens));
     add('limits', null, renderLimits(d.tokens, d.usageLimits));
@@ -1568,6 +1592,7 @@
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
       else if (state.appPicker) renderAppPickerSheet();
       else if (state.setupWizard) renderSetupWizardSheet();
+      else if (state.editorSheet) renderEditorSheet();
       else renderSheet();
     }
   }
@@ -1749,7 +1774,9 @@
       h += renderPairingOptions();
       h += '<div class="sgroup">Setup &amp; Updates · admin</div>' +
         '<div class="srow"><div><div class="sl">Setup &amp; Integrations Wizard</div><div class="sh">Configure API keys, test connections, or apply a starter preset</div></div>' +
-        '<button class="btn small" data-open-setup="1">Open wizard</button></div>';
+        '<button class="btn small" data-open-setup="1">Open wizard</button></div>' +
+        '<div class="srow"><div><div class="sl">Macro Pad &amp; Tickers Editor</div><div class="sh">Add or remove macro buttons and business tickers without editing JSON</div></div>' +
+        '<button class="btn small" data-open-editor="1">Edit</button></div>';
       var ui = state.updateInfo;
       h += '<div class="srow"><div><div class="sl">Spareglass updates' + (ui && ui.updateAvailable ? ' <span class="badge">update available</span>' : '') + '</div>' +
         '<div class="sh">' + (ui ? (ui.error ? esc(ui.error) : (ui.updateAvailable ? 'Local ' + esc(ui.localSha) + ' → Remote ' + esc(ui.remoteSha) : 'Up to date (' + esc(ui.localSha || ui.version || 'main') + ')')) : 'Checks GitHub main without touching .env or config.json') + '</div></div>' +
@@ -1933,11 +1960,59 @@
     $('sheet').hidden = false;
   }
 
-  function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.sheet = true; renderSheet(); loadScreens(); }
-  function openDashTile(key) { state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
-  function openGithubView(view) { state.detailTile = null; state.appPicker = false; state.setupWizard = false; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
+  function renderEditorSheet() {
+    var ed = state.editorData;
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>Macro Pad &amp; Tickers Editor</span>' +
+      '<button class="btn small" data-close-sheet="1">Done</button></div>';
+    if (!ed) {
+      h += '<div class="muted">Loading config…</div></div>';
+      $('sheet').innerHTML = h;
+      $('sheet').hidden = false;
+      return;
+    }
+    h += '<div class="sgroup">Macro Pad buttons</div>';
+    (ed.macroPages || []).forEach(function (pg, pi) {
+      h += '<div class="sl" style="margin-top:8px">' + esc(pg.name) + '</div><div class="schips wrap">';
+      (pg.buttons || []).forEach(function (b, bi) {
+        h += '<button class="schip" data-ed-del-macro="' + pi + '|' + bi + '" title="Tap to remove">' + esc(b.label) + ' ×</button>';
+      });
+      h += '</div>';
+    });
+    h += '<form id="ed-macro-form" class="setup-field">' +
+      '<input name="page" placeholder="Page name (e.g. Apps)" value="' + esc((ed.macroPages[0] && ed.macroPages[0].name) || 'Custom') + '" />' +
+      '<input name="label" placeholder="Button label (e.g. Linear)" style="margin-top:6px" />' +
+      '<input name="url" placeholder="URL (https://...) or macOS App name" style="margin-top:6px" />' +
+      '<div class="setup-btns"><button class="btn small approve" type="button" data-ed-add-macro="1">Add macro button</button></div></form>';
+
+    h += '<div class="sgroup">Business Tickers</div><div class="schips wrap">';
+    (ed.tickers || []).forEach(function (tk, ti) {
+      h += '<button class="schip" data-ed-del-ticker="' + ti + '" title="Tap to remove">' + esc(tk.label || tk.id) + ' (' + esc(tk.type) + ') ×</button>';
+    });
+    if (!(ed.tickers || []).length) h += '<div class="muted">No tickers yet.</div>';
+    h += '</div><form id="ed-ticker-form" class="setup-field">' +
+      '<input name="label" placeholder="Ticker label (e.g. Active Users)" />' +
+      '<input name="url" placeholder="JSON endpoint URL (https://...)" style="margin-top:6px" />' +
+      '<input name="path" placeholder="JSON dot path (e.g. data.count)" style="margin-top:6px" />' +
+      '<div class="setup-btns"><button class="btn small approve" type="button" data-ed-add-ticker="1">Add JSON ticker</button></div></form>';
+    h += '</div>';
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
+  }
+
+  function openEditorSheet() {
+    state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = true; state.sheet = true;
+    renderEditorSheet();
+    api('/api/config/editors').then(function (r) {
+      state.editorData = r;
+      if (state.sheet && state.editorSheet) renderEditorSheet();
+    }).catch(function () {});
+  }
+
+  function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; state.sheet = true; renderSheet(); loadScreens(); }
+  function openDashTile(key) { state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; state.detailTile = key; state.sheet = true; renderDashTileSheet(key); }
+  function openGithubView(view) { state.detailTile = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; state.detailGithub = view; state.sheet = true; renderGithubSheet(view); }
   function openSetupWizard() {
-    state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = true; state.setupTests = {}; state.sheet = true;
+    state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.editorSheet = false; state.setupWizard = true; state.setupTests = {}; state.sheet = true;
     renderSetupWizardSheet();
     api('/api/setup/status').then(function (r) {
       state.setupData = r;
@@ -1945,7 +2020,7 @@
     }).catch(function () {});
   }
   function openAppPicker() {
-    state.detailTile = null; state.detailGithub = null; state.setupWizard = false; state.appPicker = true; state.appFilter = ''; state.sheet = true;
+    state.detailTile = null; state.detailGithub = null; state.setupWizard = false; state.editorSheet = false; state.appPicker = true; state.appFilter = ''; state.sheet = true;
     renderAppPickerSheet();
     api('/api/apps').then(function (r) {
       state.installedApps = (r && r.apps) ? r.apps : [];
@@ -1955,7 +2030,7 @@
       if (state.sheet && state.appPicker) renderAppPickerSheet();
     });
   }
-  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; $('sheet').hidden = true; }
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; $('sheet').hidden = true; }
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
@@ -2180,7 +2255,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2231,6 +2306,60 @@
       case 'data-gh-view': return openGithubView(v);
       case 'data-open-apps': return openAppPicker();
       case 'data-open-setup': return openSetupWizard();
+      case 'data-open-editor': return openEditorSheet();
+      case 'data-ed-del-macro': {
+        if (!state.editorData) return;
+        var pi = Number(parts[0]), bi = Number(parts[1]);
+        var pgs = JSON.parse(JSON.stringify(state.editorData.macroPages || []));
+        if (pgs[pi] && pgs[pi].buttons) pgs[pi].buttons.splice(bi, 1);
+        return feedback(t.el, api('/api/config/macro', 'POST', { pages: pgs }).then(function () {
+          state.editorData.macroPages = pgs;
+          if (state.sheet && state.editorSheet) renderEditorSheet();
+        }), true);
+      }
+      case 'data-ed-add-macro': {
+        var f = $('ed-macro-form');
+        if (!f || !state.editorData) return;
+        var pName = (f.querySelector('[name="page"]').value || 'Custom').trim();
+        var lbl = (f.querySelector('[name="label"]').value || '').trim();
+        var target = (f.querySelector('[name="url"]').value || '').trim();
+        if (!lbl || !target) return;
+        var isUrl = /^https?:\/\//i.test(target);
+        var btn = isUrl
+          ? { id: 'm-' + Date.now().toString(36), label: lbl, icon: '↗', color: 'blue', type: 'url', value: target }
+          : { id: 'm-' + Date.now().toString(36), label: lbl, icon: '◎', color: 'gray', type: 'open', args: ['-a', target] };
+        var pgs2 = JSON.parse(JSON.stringify(state.editorData.macroPages || []));
+        var pgObj = pgs2.find(function (x) { return x.name.toLowerCase() === pName.toLowerCase(); });
+        if (!pgObj) { pgObj = { name: pName, buttons: [] }; pgs2.push(pgObj); }
+        pgObj.buttons.push(btn);
+        return feedback(t.el, api('/api/config/macro', 'POST', { pages: pgs2 }).then(function () {
+          state.editorData.macroPages = pgs2;
+          if (state.sheet && state.editorSheet) renderEditorSheet();
+        }), true);
+      }
+      case 'data-ed-del-ticker': {
+        if (!state.editorData) return;
+        var tks = JSON.parse(JSON.stringify(state.editorData.tickers || []));
+        tks.splice(Number(v), 1);
+        return feedback(t.el, api('/api/config/tickers', 'POST', { tickers: tks }).then(function () {
+          state.editorData.tickers = tks;
+          if (state.sheet && state.editorSheet) renderEditorSheet();
+        }), true);
+      }
+      case 'data-ed-add-ticker': {
+        var tf = $('ed-ticker-form');
+        if (!tf || !state.editorData) return;
+        var tLbl = (tf.querySelector('[name="label"]').value || '').trim();
+        var tUrl = (tf.querySelector('[name="url"]').value || '').trim();
+        var tPath = (tf.querySelector('[name="path"]').value || '').trim();
+        if (!tLbl || !tUrl) return;
+        var tks2 = JSON.parse(JSON.stringify(state.editorData.tickers || []));
+        tks2.push({ id: 't-' + Date.now().toString(36), label: tLbl, type: 'json', url: tUrl, path: tPath, format: 'number' });
+        return feedback(t.el, api('/api/config/tickers', 'POST', { tickers: tks2 }).then(function () {
+          state.editorData.tickers = tks2;
+          if (state.sheet && state.editorSheet) renderEditorSheet();
+        }), true);
+      }
       case 'data-setup-preset':
         store.set('spareglass.pages', v === 'all' ? '' : v);
         toast({ level: 'info', kind: 'info', title: 'Preset applied', body: 'Screen pages updated' });
@@ -2432,6 +2561,7 @@
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
       else if (state.appPicker) renderAppPickerSheet();
       else if (state.setupWizard) renderSetupWizardSheet();
+      else if (state.editorSheet) renderEditorSheet();
       else renderSheet();
     }
   }
