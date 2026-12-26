@@ -1,0 +1,9 @@
+{
+  "id": "deploys",
+  "name": "Deployments",
+  "section": "ship",
+  "description": "Latest Vercel production deployments",
+  "env": ["VERCEL_TOKEN"],
+  "refreshSeconds": 180,
+  "version": "1.0.0"
+}

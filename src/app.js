@@ -13,6 +13,7 @@ import { qrSvg } from './qr.js';
 import { readEnvStatus, writeEnvPatch, testIntegrationConnection, SETUP_PRESETS } from './setup.js';
 import { checkUpdate, applyUpdate } from './updater.js';
 import { ModuleManager } from './modules.js';
+import { RoutineEngine } from './routines.js';
 import { createActions, normalizeMacro, actionNote } from './actions.js';
 import { createPlatform, platformFamily } from './platform.js';
 import { EventHub } from './events.js';
@@ -223,11 +224,14 @@ export function createApp(config, deps = {}) {
     }
   };
 
+  const routines = deps.routines || new RoutineEngine({ platform: plat.id, settings, run, ikuna, events, log });
+
   // ---- Actions + macro pad ----
   let macroPages = normalizeMacro(config.macro);
   const customActions = {
     focus: async (def) => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.arm(def.minutes); await refreshFocus(); },
     'focus-cancel': async () => { if (!ikuna) throw new Error('Ikuna disabled'); await ikuna.cancel(); await refreshFocus(); },
+    'call-mode': async () => routines.runCallMode(),
     caffeine: async () => {
       if (plat.family !== 'darwin') throw Object.assign(new Error('macOS only'), { status: 501 });
       let running = false;
@@ -751,12 +755,13 @@ export function createApp(config, deps = {}) {
       every(config.refreshSeconds * 1000, refresh);
       every((config.tickerSeconds || 120) * 1000, () => tickers.refresh());
       if (ikuna) every(((ikunaCfg.pollSeconds) || 60) * 1000, refreshFocus);
-      every(60000, () => agents.broadcast()); // prunes finished sessions on screens
+      every(60000, () => { agents.broadcast(); routines.syncAgentCaffeine(agents.counts()).catch(() => {}); }); // prunes finished sessions on screens
       const ts = await tailscaleUrls(actual, config.token, run, plat).catch(() => []);
       return { port: actual, urls: lanUrls(actual, config.token, plat.id), tailscale: ts };
     },
     async close() {
       for (const t of timers) clearInterval(t);
+      routines.stop();
       if (inflight) await inflight.catch(() => {});
       events.close();
       if (ikuna && ikuna.client && ikuna.client.close) ikuna.client.close();

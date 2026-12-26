@@ -1,0 +1,9 @@
+{
+  "id": "weather",
+  "name": "Weather",
+  "section": "now",
+  "description": "Local weather & daily range via Open-Meteo (zero API key)",
+  "env": [],
+  "refreshSeconds": 900,
+  "version": "1.0.0"
+}

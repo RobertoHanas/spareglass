@@ -71,6 +71,7 @@ export const DEFAULT_ACTIONS = [
   { id: 'mic-mute', label: 'Mic', color: 'red', type: 'exec', cmd: 'osascript',
     args: ['-e', 'if (input volume of (get volume settings)) > 0 then\nset volume input volume 0\nelse\nset volume input volume 100\nend if'] },
   { id: 'caffeine', label: 'Keep awake', color: 'amber', type: 'caffeine' },
+  { id: 'call-mode', label: 'Call mode', color: 'green', type: 'call-mode' },
   { id: 'dark-mode', label: 'Dark / Light', color: 'gray', type: 'exec', cmd: 'osascript',
     args: ['-e', 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'] },
   { id: 'bright-down', label: 'Dim Mac', color: 'gray', type: 'exec', cmd: 'osascript',

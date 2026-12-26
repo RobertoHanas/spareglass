@@ -1,0 +1,9 @@
+{
+  "id": "homeassistant",
+  "name": "Home Assistant",
+  "section": "control",
+  "description": "Read selected Home Assistant entities on your LAN",
+  "env": ["HA_URL", "HA_TOKEN"],
+  "refreshSeconds": 60,
+  "version": "1.0.0"
+}

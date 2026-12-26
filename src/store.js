@@ -38,11 +38,13 @@ export const DEFAULT_SETTINGS = {
   posthogProjects: null,  // null = use config.json, else list of project ids to show
   posthogDashboards: null, // null = use config.json, else [{project, id}] (max 4)
   pinnedApps: null,       // null = use Macro pad Apps page, else list of macOS app names (max 24)
+  autoCaffeineAgents: false, // automatically keep Mac awake while AI agents are working
 };
 
 const RULES = {
   away: 'boolean',
   holdDuringFocus: 'boolean',
+  autoCaffeineAgents: 'boolean',
   approveWaitSec: [10, 115],
   keepFinishedMin: [5, 240],
   agentApp: 'string',

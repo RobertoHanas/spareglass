@@ -1,0 +1,9 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "section": "now",
+  "description": "Next meeting countdown & today's schedule from private .ics URL (zero OAuth)",
+  "env": [],
+  "refreshSeconds": 300,
+  "version": "1.0.0"
+}
