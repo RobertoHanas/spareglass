@@ -190,12 +190,12 @@ code { color: var(--accent); font-family: ui-monospace, Menlo, monospace; font-s
 .away-note { font-size: 12px; color: var(--warn); margin-top: 6px; }
 .agent-list { margin-top: 8px; overflow: hidden; flex: 1 1 auto; min-height: 0; }
 .agent { border-top: 1px solid var(--line); padding: 8px 0 2px; }
-.agent-top { display: flex; align-items: center; }
+.agent-top { display: flex; flex-wrap: wrap; align-items: center; }
 .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); margin-right: 8px; flex: 0 0 auto; }
 .st-working .sdot { background: var(--accent); animation: pulse 1.2s infinite; }
 .st-attention .sdot { background: var(--warn); box-shadow: 0 0 0 4px rgba(255,200,97,.2); animation: pulse .9s infinite; }
 .st-done .sdot { background: var(--good); }
-.aname { font-size: 16px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.aname { font-size: 16px; font-weight: 500; flex: 1 1 84px; min-width: 68px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .badge { font-size: 10px; text-transform: uppercase; letter-spacing: .8px; border-radius: 6px; padding: 2px 6px; margin-left: 8px; flex: 0 0 auto; }
 .badge.claude { color: var(--claude); background: rgba(231,146,106,.12); }
 .badge.codex { color: var(--codex); background: rgba(143,183,255,.12); }
@@ -373,6 +373,8 @@ body.tv.tablet .gh-kpi b { font-size: 26px; }
 body.tv.tablet .gh-pr, body.tv.tablet .gh-rel { font-size: 13px; }
 body.tv.tablet .mac-key { flex: 1 1 28%; min-width: 96px; min-height: 78px; }
 body.tv.tablet .csvg { width: 22px; height: 22px; margin-bottom: 5px; }
+body.tv.tablet .aname { font-size: 16px; }
+body.tv.tablet .amsg, body.tv.tablet .pdetail { font-size: 13px; }
 body.tv.tablet .gear { width: 42px; height: 42px; top: 12px; right: 14px; }
 
 body.tv .focus-hero .ring { width: 112px; height: 112px; }

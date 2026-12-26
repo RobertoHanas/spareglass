@@ -1154,11 +1154,13 @@
 
   function renderAgents(a, settings, tokens) {
     var sessions = mergeSessions(a, tokens);
-    var counts = (a && a.counts) || {};
+    var workingN = sessions.filter(function (s) { return s.status === 'working'; }).length;
+    var waitingN = sessions.filter(function (s) { return s.status === 'attention'; }).length;
+    var unseenN = sessions.filter(function (s) { return s.status === 'done' && s.unseen; }).length;
     var away = settings && settings.away;
     var h = '<div class="card agents"><div class="label">Agents' +
-      '<span class="meta">' + (counts.working || 0) + ' working · ' + (counts.attention || 0) + ' waiting' +
-      (counts.unseen ? ' · ' + counts.unseen + ' unseen' : '') + '</span></div>';
+      '<span class="meta">' + workingN + ' working · ' + waitingN + ' waiting' +
+      (unseenN ? ' · ' + unseenN + ' unseen' : '') + '</span></div>';
     h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
       '<span class="knob"></span>Away mode</button></div>';
     if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
@@ -1711,10 +1713,13 @@
 
   function renderBadges() {
     var d = state.data, h = '';
-    var c = d && d.agents && d.agents.counts;
-    if (c && c.attention) h += '<span class="pill warn" data-goto="needs">● ' + c.attention + (c.attention > 1 ? ' agents need' : ' agent needs') + ' you</span>';
-    else if (c && c.unseen) h += '<span class="pill" data-goto="needs">★ ' + c.unseen + ' unseen</span>';
-    else if (c && c.working) h += '<span class="pill" data-goto="needs">' + c.working + ' working</span>';
+    var merged = d ? mergeSessions(d.agents, d.tokens) : [];
+    var att = merged.filter(function (s) { return s.status === 'attention'; }).length;
+    var uns = merged.filter(function (s) { return s.status === 'done' && s.unseen; }).length;
+    var wrk = merged.filter(function (s) { return s.status === 'working'; }).length;
+    if (att) h += '<span class="pill warn" data-goto="needs">● ' + att + (att > 1 ? ' agents need' : ' agent needs') + ' you</span>';
+    else if (uns) h += '<span class="pill" data-goto="needs">★ ' + uns + ' unseen</span>';
+    else if (wrk) h += '<span class="pill" data-goto="needs">' + wrk + ' working</span>';
     var f = d && d.focus && d.focus.focus;
     if (f && f.shield) h += '<span class="pill focus" data-goto="focus">◑ <span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span></span>';
     $('badges').innerHTML = h;
