@@ -48,6 +48,17 @@ export function classifyActivity(toolName, eventName, text = '') {
   return null;
 }
 
+export function classifyPermissionRisk(tool, detail) {
+  const t = String(tool || '').toLowerCase();
+  const d = String(detail || '').toLowerCase();
+  if (/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-rf|git\s+push\s+.*--force|git\s+reset\s+--hard|drop\s+table|mkfs\.|\bsudo\b|chmod\s+777/.test(d)) {
+    return 'destructive';
+  }
+  if (/^(bash|shell|terminal|exec|run)/.test(t)) return 'exec';
+  if (/^(edit|multiedit|write|notebookedit|replace|apply_patch)/.test(t)) return 'edit';
+  return 'read';
+}
+
 export function summarizeTool(name, input) {
   const i = input && typeof input === 'object' ? input : {};
   const pick = i.command || i.file_path || i.path || i.url || i.pattern || i.query || i.description || i.prompt;
@@ -77,6 +88,7 @@ export class AgentHub {
     this.sessions = new Map();
     this.waiting = new Map();   // requestId -> finish(decision)
     this.leaveTimers = new Map();
+    this._contextWarned = new Set();
     this._hydrate();
   }
 
@@ -412,7 +424,8 @@ export class AgentHub {
     const cfg = this.settings();
     const remote = !!cfg.away;
     const req = {
-      id: crypto.randomUUID(), kind: 'permission', tool: t.tool, detail: t.detail, remote,
+      id: crypto.randomUUID(), kind: 'permission', tool: t.tool, detail: t.detail,
+      risk: classifyPermissionRisk(t.tool, t.detail), remote,
       createdAt: this.now(), expiresAt: remote ? this.now() + cfg.approveWaitSec * 1000 : null,
       agentId: evt.agent_id || null,
     };
@@ -786,6 +799,22 @@ export class AgentHub {
         lastPrompt: s.lastPrompt || m.lastPrompt || null,
       };
     });
+  }
+
+  checkContextAlerts(usageData) {
+    if (!usageData || !Array.isArray(usageData.sessions)) return;
+    for (const s of usageData.sessions) {
+      if (s.contextPct != null && s.contextPct >= 85 && !this._contextWarned.has(s.id)) {
+        this._contextWarned.add(s.id);
+        this.events.alert({
+          level: 'warn',
+          kind: 'context',
+          title: `${s.project || s.source} at ${s.contextPct}% context`,
+          body: 'Consider running /compact soon to preserve quality',
+          sessionId: s.id,
+        });
+      }
+    }
   }
 
   payload(tokens = this.latestTokens && this.latestTokens()) {

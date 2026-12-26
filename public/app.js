@@ -62,7 +62,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = {
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
-    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, hookStatus: null, updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
+    macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, hookStatus: null, agentTimeline: null, agentFilter: 'all', updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
     screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
   };
@@ -861,12 +861,70 @@
     });
     return h + '</ul></details>';
   }
+  function pinnedAgentIds() {
+    try { var a = JSON.parse(store.get('spareglass.pinnedAgents') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function togglePinAgent(id) {
+    var list = pinnedAgentIds();
+    var i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1); else list.unshift(id);
+    store.set('spareglass.pinnedAgents', JSON.stringify(list.slice(0, 12)));
+  }
+  function matchesAgentFilter(s) {
+    var f = state.agentFilter || 'all';
+    if (f === 'all') return true;
+    if (f === 'working') return s.status === 'working' || s.status === 'attention';
+    return s.source === f;
+  }
+  function renderAgentFilterBar() {
+    var f = state.agentFilter || 'all';
+    var opts = [['all', 'All'], ['working', 'Active'], ['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'AGY']];
+    return '<div class="afbar">' + opts.map(function (o) {
+      return '<button class="afchip' + (f === o[0] ? ' on' : '') + '" data-agent-filter="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function renderRiskBadge(risk) {
+    if (!risk) return '';
+    var map = { read: ['Safe read', 'ok'], edit: ['File edit', 'info'], exec: ['Shell exec', 'warn'], destructive: ['Destructive', 'bad'] };
+    var m = map[risk];
+    return m ? '<span class="risk-b r-' + m[1] + '">' + m[0] + '</span>' : '';
+  }
+  function renderPendingBar() {
+    var el = $('pending-bar');
+    if (!el) return;
+    var a = state.data && state.data.agents;
+    var list = (a && a.sessions) || [];
+    var waiting = list.filter(function (s) { return s.status === 'attention' && s.pending && s.pending.remote && s.pending.expiresAt > Date.now(); });
+    if (!waiting.length || !canApprove() || state.sheet) { el.hidden = true; return; }
+    var s = waiting[0], p = s.pending;
+    var k = esc(s.id) + '|' + esc(p.id);
+    el.innerHTML = '<div class="pbar-in"><div class="pbar-info"><b>' + esc(s.project) + '</b> ' +
+      renderRiskBadge(p.risk) + ' <span>' + esc(p.tool) + (p.detail ? ' · ' + esc(p.detail) : '') + '</span>' +
+      (waiting.length > 1 ? ' <em>(+' + (waiting.length - 1) + ' more)</em>' : '') + '</div>' +
+      '<div class="pbar-btns"><span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span>' +
+      '<button class="btn small approve" data-decide="' + k + '|allow">Allow</button>' +
+      '<button class="btn small deny" data-decide="' + k + '|deny">Deny</button></div></div>';
+    el.hidden = false;
+  }
+
   function renderAgentActions(s) {
-    if (s.passive || !canAct()) return '';
+    if (s.passive) {
+      var pinned = pinnedAgentIds().indexOf(s.id) >= 0;
+      var rawId = String(s.id || '').replace(/^log:/, '');
+      return '<div class="aacts"><button class="link" data-agent-timeline="' + esc(rawId) + '">Timeline</button>' +
+        '<button class="link" data-agent-pin="' + esc(s.id) + '">' + (pinned ? '★ Pinned' : '☆ Pin') + '</button></div>';
+    }
+    if (!canAct()) return '';
     var confirming = state.stopConfirm && state.stopConfirm.id === s.id && state.stopConfirm.until > Date.now();
     var h = '<div class="aacts">';
     if (s.status === 'done' && s.unseen) h += '<button class="link seen-btn" data-agent-seen="' + esc(s.id) + '">Mark seen</button>';
     h += '<button class="link" data-agent-open="' + esc(s.id) + '|app">Open</button>';
+    h += '<button class="link" data-agent-timeline="' + esc(s.id) + '">Timeline</button>';
+    var isPin = pinnedAgentIds().indexOf(s.id) >= 0;
+    h += '<button class="link" data-agent-pin="' + esc(s.id) + '">' + (isPin ? '★ Pinned' : '☆ Pin') + '</button>';
+    if (isAdmin() && s.contextPct != null && s.contextPct >= 85) {
+      h += '<button class="link" data-agent-compact="' + esc(s.id) + '">Send /compact</button>';
+    }
     if (s.cwd) h += '<button class="link" data-agent-open="' + esc(s.id) + '|editor">Editor</button>';
     if (s.status === 'working' || s.status === 'attention') {
       h += '<button class="link" data-agent-interrupt="' + esc(s.id) + '">Esc</button>';
@@ -900,7 +958,7 @@
   function renderPending(s, away) {
     var p = s.pending;
     if (!p) return '';
-    var h = '<div class="pending"><div class="ptool">' + esc(p.tool) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
+    var h = '<div class="pending"><div class="ptool">' + esc(p.tool) + ' ' + renderRiskBadge(p.risk) + '</div><div class="pdetail">' + esc(p.detail) + '</div>';
     if (!canAct()) {
       return h + '<div class="phint">View-only screen · answer from an act-scoped phone or browser.</div></div>';
     }
@@ -1065,7 +1123,9 @@
       (list.length ? ' · ' + list.length + ' total' : '') + scopeNote + '</span></div>';
     if (canAct()) {
       h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
-        '<span class="knob"></span>Away mode</button></div>';
+        '<span class="knob"></span>Away mode</button>' + renderAgentFilterBar() + '</div>';
+    } else {
+      h += '<div class="agent-bar">' + renderAgentFilterBar() + '</div>';
     }
     h += renderLostBanner(a);
     if (!list.length) {
@@ -1098,9 +1158,15 @@
       return parts.join(' · ');
     }
 
+    var pins = pinnedAgentIds();
+    var filteredList = list.filter(matchesAgentFilter).sort(function (x, y) {
+      var px = pins.indexOf(x.id) >= 0 ? 0 : 1, py = pins.indexOf(y.id) >= 0 ? 0 : 1;
+      return (px - py) || ((x.slot || 0) - (y.slot || 0));
+    });
     h += '<div class="lens-grid">';
-    for (var slot = 0; slot < gridSize; slot++) {
-      var s = bySlot[slot];
+    var displayCount = state.agentFilter && state.agentFilter !== 'all' ? filteredList.length : gridSize;
+    for (var slot = 0; slot < displayCount; slot++) {
+      var s = (state.agentFilter && state.agentFilter !== 'all') || pins.length ? filteredList[slot] : bySlot[slot];
       if (!s) {
         h += '<div class="lens-tile empty"><span class="slot-tag">#' + (slot + 1) + '</span></div>';
         continue;
@@ -1193,7 +1259,7 @@
       '<span class="meta">' + workingN + ' working · ' + waitingN + ' waiting' +
       (unseenN ? ' · ' + unseenN + ' unseen' : '') + '</span></div>';
     h += '<div class="agent-bar"><button class="toggle' + (away ? ' on' : '') + '" data-setting="away">' +
-      '<span class="knob"></span>Away mode</button></div>';
+      '<span class="knob"></span>Away mode</button>' + renderAgentFilterBar() + '</div>';
     if (away) h += '<div class="away-note">Permission requests wait here for up to ' + settings.approveWaitSec + 's before falling back to the terminal.</div>';
     if (!sessions.length) {
       h += '<div class="muted">No agent activity in the last 12 hours.</div>';
@@ -1201,8 +1267,13 @@
     }
     var hooked = ((a && a.sessions) || []).length > 0;
     h += '<div class="agent-list">';
+    var pins2 = pinnedAgentIds();
+    var visSessions = sessions.filter(matchesAgentFilter).sort(function (x, y) {
+      var px = pins2.indexOf(x.id) >= 0 ? 0 : 1, py = pins2.indexOf(y.id) >= 0 ? 0 : 1;
+      return px - py;
+    });
     var maxAg = (state.expandedPage === 'agents') ? 12 : (mode === 'tv' ? 5 : 8);
-    sessions.slice(0, maxAg).forEach(function (s) {
+    visSessions.slice(0, maxAg).forEach(function (s) {
       var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
       h += '<div class="agent st-' + s.status + ucls + '"><div class="agent-top">' + renderProjectMark(s) +
         '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
@@ -1659,7 +1730,7 @@
     $('pages').innerHTML = pages.map(function (p, i) {
       var expBtn = mode === 'tv'
         ? '<button class="card-expand" data-expand-page="' + esc(p.id) + '" title="' + (state.expandedPage === p.id ? 'Back to overview grid' : 'Expand card') + '">' +
-          (state.expandedPage === p.id ? '⤡ Overview' : '⤢') + '</button>'
+        (state.expandedPage === p.id ? '⤡ Overview' : '⤢') + '</button>'
         : '';
       return '<section class="page' + (i === state.page ? ' active' : '') + (state.expandedPage === p.id ? ' expanded' : '') + '" data-page-id="' + p.id + '">' + expBtn + p.html + '</section>';
     }).join('');
@@ -1669,12 +1740,14 @@
     renderMarquee();
     renderTakeover();
     renderAmbient();
+    renderPendingBar();
     if (state.sheet) {
       if (state.detailTile) renderDashTileSheet(state.detailTile);
       else if (state.detailGithub) renderGithubSheet(state.detailGithub);
       else if (state.appPicker) renderAppPickerSheet();
       else if (state.setupWizard) renderSetupWizardSheet();
       else if (state.editorSheet) renderEditorSheet();
+      else if (state.agentTimeline) renderAgentTimelineSheet();
       else renderSheet();
     }
   }
@@ -2113,7 +2186,7 @@
     api('/api/config/editors').then(function (r) {
       state.editorData = r;
       if (state.sheet && state.editorSheet) renderEditorSheet();
-    }).catch(function () {});
+    }).catch(function () { });
   }
 
   function openSheet() { state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; state.sheet = true; renderSheet(); loadScreens(); }
@@ -2125,7 +2198,7 @@
     api('/api/setup/status').then(function (r) {
       state.setupData = r;
       if (state.sheet && state.setupWizard) renderSetupWizardSheet();
-    }).catch(function () {});
+    }).catch(function () { });
   }
   function openAppPicker() {
     state.detailTile = null; state.detailGithub = null; state.setupWizard = false; state.editorSheet = false; state.appPicker = true; state.appFilter = ''; state.sheet = true;
@@ -2138,7 +2211,48 @@
       if (state.sheet && state.appPicker) renderAppPickerSheet();
     });
   }
-  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; $('sheet').hidden = true; }
+  function renderAgentTimelineSheet() {
+    var tl = state.agentTimeline;
+    var h = '<div class="sheet-inner detail-sheet"><div class="sheet-head"><span>Agent Timeline</span>' +
+      '<button class="btn small" data-close-sheet="1">Done</button></div>';
+    if (!tl || tl.loading) {
+      h += '<div class="muted">Loading recent turns &amp; tool calls…</div></div>';
+      $('sheet').innerHTML = h;
+      $('sheet').hidden = false;
+      return;
+    }
+    var items = tl.items || [];
+    if (!items.length) {
+      h += '<div class="muted">No local transcript turns recorded for this session yet.</div></div>';
+    } else {
+      h += '<div class="tl-list">';
+      items.forEach(function (it) {
+        h += '<div class="tl-row ' + esc(it.kind) + '"><div class="tl-top"><span class="tl-kind">' +
+          esc(it.kind === 'tool' ? (it.tool || 'tool') : 'Prompt') + '</span>' +
+          (it.ts ? '<span class="gh-age">' + esc(ago(it.ts)) + '</span>' : '') + '</div>' +
+          '<div class="tl-text">' + esc(it.text || '—') + '</div></div>';
+      });
+      h += '</div></div>';
+    }
+    $('sheet').innerHTML = h;
+    $('sheet').hidden = false;
+  }
+
+  function openAgentTimeline(id) {
+    state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false;
+    state.agentTimeline = { id: id, loading: true, items: [] };
+    state.sheet = true;
+    renderAgentTimelineSheet();
+    api('/api/agents/' + encodeURIComponent(id) + '/timeline').then(function (r) {
+      state.agentTimeline = { id: id, loading: false, items: (r && r.items) || [] };
+      if (state.sheet && state.agentTimeline) renderAgentTimelineSheet();
+    }).catch(function () {
+      state.agentTimeline = { id: id, loading: false, items: [] };
+      if (state.sheet && state.agentTimeline) renderAgentTimelineSheet();
+    });
+  }
+
+  function closeSheet() { state.sheet = false; state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = false; state.agentTimeline = null; $('sheet').hidden = true; renderPendingBar(); }
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
@@ -2205,7 +2319,7 @@
         state.peekUntil = Date.now() + 120000;
         goTo('needs'); state.pausedUntil = Date.now() + 120000;
         renderTakeover();
-    renderAmbient();
+        renderAmbient();
       }
     } else if (a.level === 'done') {
       if (prefs.notifyDone) sendNotification(a);
@@ -2364,7 +2478,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks', 'data-agent-timeline', 'data-agent-filter', 'data-agent-pin', 'data-agent-compact',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2405,6 +2519,13 @@
     switch (t.attr) {
       case 'takeover': state.peekUntil = Date.now() + 60000; $('takeover').hidden = true; return;
       case 'ambient': state.ambientOn = false; state.lastInteraction = Date.now(); $('ambient').hidden = true; return;
+      case 'data-agent-timeline': return openAgentTimeline(v);
+      case 'data-agent-filter': state.agentFilter = v; return render();
+      case 'data-agent-pin': togglePinAgent(v); return render();
+      case 'data-agent-compact':
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(v) + '/prompt', 'POST', { text: '/compact' }).then(function () {
+          toast({ level: 'info', kind: 'info', title: 'Sent /compact', body: 'Compacting context window' });
+        }), true);
       case 'data-install-hooks':
         return feedback(t.el, api('/api/hooks/install', 'POST', {}).then(function (r) {
           state.hookStatus = r && r.status ? r.status : state.hookStatus;

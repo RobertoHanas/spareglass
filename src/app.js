@@ -325,6 +325,31 @@ export function createApp(config, deps = {}) {
   const timers = [];
 
   let lastTokensSig = '';
+  const budgetWarned = new Set();
+  function checkBudgetAlerts(tk) {
+    if (!tk) return;
+    const limits = config.usageLimits || { claude: { h5: 20, d7: 150 }, codex: { h5: 15, d7: 100 }, antigravity: { h5: 20, d7: 150 } };
+    const b5 = tk.bySource5h || {};
+    const bw = tk.bySourceWeek || {};
+    const day = new Date().toISOString().slice(0, 10);
+    for (const [src, lim] of Object.entries(limits)) {
+      if (!lim) continue;
+      if (lim.h5 && b5[src] && b5[src].cost / lim.h5 >= 0.8) {
+        const k = `${src}:5h:${day}:${Math.floor(Date.now() / (5 * 3600000))}`;
+        if (!budgetWarned.has(k)) {
+          budgetWarned.add(k);
+          events.alert({ level: 'warn', kind: 'budget', title: `${src} at ${Math.round(b5[src].cost / lim.h5 * 100)}% of 5h cap`, body: `$${b5[src].cost.toFixed(2)} / $${lim.h5}` });
+        }
+      }
+      if (lim.d7 && bw[src] && bw[src].cost / lim.d7 >= 0.8) {
+        const k = `${src}:7d:${day}`;
+        if (!budgetWarned.has(k)) {
+          budgetWarned.add(k);
+          events.alert({ level: 'warn', kind: 'budget', title: `${src} at ${Math.round(bw[src].cost / lim.d7 * 100)}% of 7d cap`, body: `$${bw[src].cost.toFixed(2)} / $${lim.d7}` });
+        }
+      }
+    }
+  }
   async function refreshAgentLogs() {
     try {
       const tk = await getTokens();
@@ -332,6 +357,8 @@ export function createApp(config, deps = {}) {
       if (sig !== lastTokensSig) {
         lastTokensSig = sig;
         state.tokens = tk;
+        if (agents.checkContextAlerts) agents.checkContextAlerts(tk);
+        checkBudgetAlerts(tk);
         events.send('agents', agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() });
       }
     } catch { /* ignore transient log read errors */ }
