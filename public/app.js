@@ -1081,6 +1081,23 @@
       selected = list.filter(function (x) { return x.status === 'attention' && x.pending; })[0] || null;
     }
 
+    var DECK_SRC = { claude: 'CLAUDE', codex: 'CODEX', antigravity: 'AGY', cursor: 'CURSOR', grok: 'GROK' };
+    function deckTitle(s) {
+      var p = String(s.project || 'Session');
+      if (s.source === 'antigravity') {
+        if (s.lastPrompt) return s.lastPrompt.length > 26 ? s.lastPrompt.slice(0, 25) + '…' : s.lastPrompt;
+        return p.replace(/^Antigravity\s*·\s*/i, '#');
+      }
+      return p;
+    }
+    function deckMetrics(s) {
+      var parts = [];
+      if (s.contextPct != null) parts.push(s.contextPct + '%');
+      if (s.cost != null && s.cost > 0) parts.push(money(s.cost, 'USD'));
+      else if (s.turns) parts.push(s.turns + 't');
+      return parts.join(' · ');
+    }
+
     h += '<div class="lens-grid">';
     for (var slot = 0; slot < gridSize; slot++) {
       var s = bySlot[slot];
@@ -1093,15 +1110,17 @@
         (s.status === 'done' && s.unseen ? ' unseen' : '') +
         (s.leaving ? ' leaving' : '') +
         (isSel ? ' sel' : '');
+      var metaLine = deckMetrics(s);
       h += '<button type="button" class="' + cls + '" data-tile-select="' + esc(s.id) + '">' +
         '<div class="lens-top">' +
-        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '<span class="lens-src">' + esc(SRC_LABEL[s.source] || s.source) + '</span>') +
+        (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '<span class="lens-src ' + esc(s.source) + '">' + esc(DECK_SRC[s.source] || s.source) + '</span>') +
         '<span class="slot-tag">#' + (slot + 1) + '</span>' +
         '</div>' +
         '<div class="lens-mid">' + renderGlassGlyph(s) + '</div>' +
         '<div class="lens-foot">' +
-        '<div class="lens-name">' + esc(s.project) + '</div>' +
-        '<div class="lens-sub">' + esc(tileSubtitle(s)) + '</div>' +
+        '<div class="lens-name">' + esc(deckTitle(s)) + '</div>' +
+        '<div class="lens-sub">' + esc(s.status === 'working' ? (s.activity || 'Working') : (s.status === 'attention' ? 'Needs you' : ago(s.updatedAt))) + '</div>' +
+        (metaLine ? '<div class="lens-meta">' + esc(metaLine) + '</div>' : '') +
         '</div>' +
         '</button>';
     }
