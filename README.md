@@ -118,6 +118,30 @@ To see agent status live and approve requests from a screen, run `npm run instal
 
 Your `.env`, `config.json` and `data/` are git-ignored, so `git pull` updates Spareglass without touching your keys or settings.
 
+## Templates, editor, forecast and auto pages
+
+First run is one tap: pick a role template (AI Coder, Indie Founder, Desk
+Control, Wall TV, Minimal) in the setup wizard, or pair a screen by QR with
+the template baked in. Wall TV and Minimal pair as view-only; the QR can
+never mint a stronger scope than the template allows. Applying a template
+merges macro pages and keeps your own buttons and tickers. Ticker
+suggestions are only added when you opt in, because they need real
+endpoints.
+
+The macro and ticker editor now shows a live preview of exactly what the
+pad renders, with reorder, duplicate and test-run per button, plus icon,
+color and minimum scope per button. A screen only ever sends an action id;
+commands, keys and credentials stay on the host, and each action enforces
+its minimum scope (view screens run nothing, admin actions stay admin).
+
+Usage limits carry a burn-rate forecast: cost per hour, projected cost by
+reset, and time to cap at the current pace. Auto page rules switch the
+screen on approval waiting, failing PR, critical quota, focus or meeting,
+and fresh revenue moves, then return to numbers when idle. Quiet hours
+suppress everything except approvals and failing PRs. Per-screen profiles
+(template, role, mode, pages) live under `evolution.screens` in
+`config.json`; see `docs/evolution.md`.
+
 ## What's on the screens
 
 | Page | What it does |

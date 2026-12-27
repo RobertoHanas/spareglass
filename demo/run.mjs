@@ -180,7 +180,7 @@ const ikuna = {
 
 // ---- Run ----------------------------------------------------------------------
 let settings = { ...DEFAULT_SETTINGS, away: true, approveWaitSec: 90 };
-const app = createApp({ root: ROOT, token: TOKEN, refreshSeconds: 300, actions: DEFAULT_ACTIONS, macro: { pages: [FOCUS_MACRO_PAGE, ...DEFAULT_MACRO.pages] } }, {
+const app = createApp({ root: ROOT, token: TOKEN, demo: true, evolution: { template: 'indie-founder', demo: true }, refreshSeconds: 300, actions: DEFAULT_ACTIONS, macro: { pages: [FOCUS_MACRO_PAGE, ...DEFAULT_MACRO.pages] } }, {
   tokens: () => usage.collect(),
   agentStore: null,
   pairingStore: null,

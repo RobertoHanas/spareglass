@@ -64,7 +64,7 @@
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
     macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, hookStatus: null, agentTimeline: null, agentFilter: 'all', updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
-    screens: null, pairCode: null, stopConfirm: null, selectedTile: null,
+    screens: null, pairCode: null, stopConfirm: null, selectedTile: null, lastAutoRule: '', editorPreview: null,
   };
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
@@ -100,7 +100,7 @@
     };
   }
   function loadPrefs() {
-    var d = { keepAwake: true, nightDim: true, brightness: 100, approveHere: mode !== 'tv', ambient: false, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
+    var d = { keepAwake: true, nightDim: true, brightness: 100, approveHere: mode !== 'tv', ambient: false, autoPage: true, sound: true, soundDone: false, soundTicker: true, flash: true, jump: true, takeover: true, marquee: true, notify: false, notifyDone: false };
     try {
       var p = JSON.parse(store.get('spareglass.prefs') || '{}');
       for (var k in p) if (k in d) d[k] = (k === 'brightness') ? (Number(p[k]) || 100) : !!p[k];
@@ -769,6 +769,14 @@
     if (m < 60) return m + 'm';
     return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
+  function forecastLine(k) {
+    var f = state.data && state.data.evolution && state.data.evolution.forecast
+      && state.data.evolution.forecast.sources && state.data.evolution.forecast.sources[k];
+    if (!f || !f.h5 || !f.h5.burnPerHour) return '';
+    var eta = f.h5.etaToCapHours == null ? '' : ' · cap in ~' + f.h5.etaToCapHours + 'h at this pace';
+    return '<div class="lim-sub forecast ' + esc(f.status) + '">burn ' + money(f.h5.burnPerHour, 'USD') + '/h · projected ' +
+      money(f.h5.projectedAtReset, 'USD') + ' by reset' + eta + '</div>';
+  }
   function renderLimits(t, limits) {
     if (!t) return '<div class="card"><div class="label">Usage limits</div><div class="muted">No local agent logs yet.</div></div>';
     var b5 = t.bySource5h || {}, bw = t.bySourceWeek || {};
@@ -797,6 +805,7 @@
         '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(w.total ? 3 : 0, p7) + '%;background:' + col7 + ';opacity:.75"></div></div>' +
         '<span class="lim-pct">' + p7 + '%</span></div>' +
         '<div class="lim-sub">' + money(w.cost, 'USD') + ' / ' + money(c7, 'USD') + ' · ' + fmt(w.total) + ' tok</div>' +
+        forecastLine(k) +
         '</div>';
     });
     h += '</div><div class="sh">API-equivalent estimates from local logs. Customize caps under <code>usageLimits</code> in <code>config.json</code>.</div></div>';
@@ -1722,6 +1731,17 @@
       }
     }
     state.pageIds = pages.map(function (p) { return p.id; });
+    // Auto page rules: approval, failing PR, quota, meeting, revenue, idle.
+    // One jump per rule change, never while a sheet is open or after a touch.
+    var auto = d.evolution && d.evolution.autoRule;
+    if (auto && prefs.autoPage && !state.sheet && Date.now() > state.pausedUntil
+        && state.lastAutoRule !== auto.rule + ':' + auto.page
+        && state.pageIds.indexOf(auto.page) >= 0) {
+      state.lastAutoRule = auto.rule + ':' + auto.page;
+      var autoIdx = state.pageIds.indexOf(auto.page);
+      if (autoIdx >= 0 && mode !== 'tv') state.page = autoIdx;
+    }
+    if (!auto) state.lastAutoRule = '';
     state.pageSections = pages.map(function (p) { return p.section; });
     var idx = currentId ? state.pageIds.indexOf(currentId) : -1;
     state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
@@ -1917,6 +1937,7 @@
     if (d.tickers && d.tickers.length) h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
     h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
     h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
+    h += toggleRow('Auto page rules', prefs.autoPage, 'data-pref="autoPage"', 'Approval, failing PR, quota forecast, meeting, revenue move, then idle back to numbers');
     if (d.focus) h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
     if (mode === 'tv' && d.tickers && d.tickers.length) h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
     h += '<div class="sgroup">Role presets · this screen</div><div class="schips wrap">' +
@@ -1976,12 +1997,18 @@
   function renderPairingOptions() {
     var h = '<div class="sgroup">Paired screens &amp; audit · admin</div>';
     h += '<div class="srow"><div><div class="sl">Pair a new screen</div><div class="sh">TV gets view-only; desk phone gets act scope</div></div>' +
-      '<div class="schips"><button class="schip" data-pair-create="view|TV board">Pair TV (view)</button>' +
-      '<button class="schip" data-pair-create="act|Desk phone">Pair Phone (act)</button></div></div>';
+      '<div class="schips wrap"><button class="schip" data-pair-create="view|TV board">Pair TV (view)</button>' +
+      '<button class="schip" data-pair-create="act|Desk phone">Pair Phone (act)</button>' +
+      '<button class="schip" data-pair-template="ai-coder">QR AI Coder</button>' +
+      '<button class="schip" data-pair-template="indie-founder">QR Indie Founder</button>' +
+      '<button class="schip" data-pair-template="desk-control">QR Desk Control</button>' +
+      '<button class="schip" data-pair-template="wall-tv">QR Wall TV (view)</button>' +
+      '<button class="schip" data-pair-template="minimal">QR Minimal (view)</button></div></div>';
     if (state.pairCode && state.pairCode.expiresAt > Date.now()) {
       h += '<div class="srow pair-qr-row"><div class="pair-qr-box">' + (state.pairCode.qrSvg || '') + '</div>' +
         '<div><div class="sl">Scan QR or enter code: <code>' + esc(state.pairCode.code) + '</code></div>' +
-        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ') · one-time code</div>' +
+        '<div class="sh">' + esc(state.pairCode.name) + ' (' + esc(state.pairCode.scope) + ')' +
+        (state.pairCode.template ? ' · template ' + esc(state.pairCode.template) : '') + ' · one-time code</div>' +
         (state.pairCode.pairUrl ? '<div class="sh"><code>' + esc(state.pairCode.pairUrl) + '</code></div>' : '') + '</div></div>';
     }
     var sc = state.screens && state.screens.screens;
@@ -2117,6 +2144,13 @@
     (sd.presets || []).forEach(function (pr) {
       h += '<button class="schip" data-setup-preset="' + esc(pr.pages == null ? 'all' : pr.pages) + '" title="' + esc(pr.desc) + '">' + esc(pr.name) + '</button>';
     });
+    h += '</div><div class="sgroup">Role templates · one tap, merge keeps your pages</div><div class="tpl-grid">';
+    ((sd.templates) || []).forEach(function (tpl) {
+      h += '<div class="tpl-card"><div class="sl">' + esc(tpl.name) + ' <span class="badge">' + esc(tpl.scope) + '</span></div>' +
+        '<div class="sh">' + esc(tpl.desc) + '</div>' +
+        '<div class="schips"><button class="schip" data-apply-template="' + esc(tpl.id) + '">Apply here</button>' +
+        '<button class="schip" data-pair-template="' + esc(tpl.id) + '">QR pair</button></div></div>';
+    });
     h += '</div><div class="sgroup">2. Integration keys (.env · saved with chmod 600)</div>';
     h += '<form id="setup-env-form">';
     (sd.env || []).forEach(function (item) {
@@ -2151,11 +2185,28 @@
       $('sheet').hidden = false;
       return;
     }
-    h += '<div class="sgroup">Macro Pad buttons</div>';
+    h += '<div class="sgroup">Live preview · exactly what the pad renders</div><div class="ed-preview">';
+    var preview = ed.preview || { macroPages: ed.macroPages || [], tickers: ed.tickers || [], errors: [] };
+    (preview.macroPages || []).forEach(function (pg) {
+      h += '<div class="sl">' + esc(pg.name) + '</div><div class="ed-keys">';
+      (pg.buttons || []).forEach(function (b) {
+        h += '<span class="key ed-key ' + esc(b.color || 'gray') + '"><span class="kicon">' + esc(b.icon || '◎') + '</span>' +
+          '<span class="klabel">' + esc(b.label) + '<span class="knote">' + esc(b.scope || 'act') + '</span></span></span>';
+      });
+      if (!(pg.buttons || []).length) h += '<span class="muted">No buttons</span>';
+      h += '</div>';
+    });
+    (preview.errors || []).forEach(function (e) { h += '<div class="sh badtxt">' + esc(e) + '</div>'; });
+    h += '</div>';
+    h += '<div class="sgroup">Macro Pad buttons · reorder, duplicate, test, remove</div>';
     (ed.macroPages || []).forEach(function (pg, pi) {
       h += '<div class="sl" style="margin-top:8px">' + esc(pg.name) + '</div><div class="schips wrap">';
       (pg.buttons || []).forEach(function (b, bi) {
-        h += '<button class="schip" data-ed-del-macro="' + pi + '|' + bi + '" title="Tap to remove">' + esc(b.label) + ' ×</button>';
+        h += '<span class="ed-btn"><button class="schip" data-ed-move-macro="' + pi + '|' + bi + '|-1" title="Move earlier">←</button>' +
+          '<button class="schip" data-ed-test-macro="' + esc(b.id) + '" title="Test run on host">' + esc(b.label) + ' ▶</button>' +
+          '<button class="schip" data-ed-move-macro="' + pi + '|' + bi + '|1" title="Move later">→</button>' +
+          '<button class="schip" data-ed-dupe-macro="' + pi + '|' + bi + '" title="Duplicate">⧉</button>' +
+          '<button class="schip" data-ed-del-macro="' + pi + '|' + bi + '" title="Remove">×</button></span>';
       });
       h += '</div>';
     });
@@ -2163,6 +2214,9 @@
       '<input name="page" placeholder="Page name (e.g. Apps)" value="' + esc((ed.macroPages[0] && ed.macroPages[0].name) || 'Custom') + '" />' +
       '<input name="label" placeholder="Button label (e.g. Linear)" style="margin-top:6px" />' +
       '<input name="url" placeholder="URL (https://...) or macOS App name" style="margin-top:6px" />' +
+      '<input name="icon" placeholder="Icon (one symbol, optional)" maxlength="4" style="margin-top:6px" />' +
+      '<input name="color" placeholder="Color: blue green amber red violet gray" style="margin-top:6px" />' +
+      '<input name="scope" placeholder="Minimum scope: act or admin (optional)" style="margin-top:6px" />' +
       '<div class="setup-btns"><button class="btn small approve" type="button" data-ed-add-macro="1">Add macro button</button></div></form>';
 
     h += '<div class="sgroup">Business Tickers</div><div class="schips wrap">';
@@ -2180,6 +2234,15 @@
     $('sheet').hidden = false;
   }
 
+  function saveMacroPages(el, pages) {
+    return feedback(el, api('/api/config/macro', 'POST', { pages: pages }).then(function () {
+      state.editorData.macroPages = pages;
+      return api('/api/config/editors');
+    }).then(function (r) {
+      state.editorData = r;
+      if (state.sheet && state.editorSheet) renderEditorSheet();
+    }), true);
+  }
   function openEditorSheet() {
     state.detailTile = null; state.detailGithub = null; state.appPicker = false; state.setupWizard = false; state.editorSheet = true; state.sheet = true;
     renderEditorSheet();
@@ -2478,7 +2541,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks', 'data-agent-timeline', 'data-agent-filter', 'data-agent-pin', 'data-agent-compact',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-move-macro', 'data-ed-dupe-macro', 'data-ed-test-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-apply-template', 'data-pair-template', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks', 'data-agent-timeline', 'data-agent-filter', 'data-agent-pin', 'data-agent-compact',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2566,6 +2629,45 @@
           if (state.sheet && state.editorSheet) renderEditorSheet();
         }), true);
       }
+      case 'data-ed-move-macro': {
+        if (!state.editorData) return;
+        var mpi = Number(parts[0]), mbi = Number(parts[1]), dir = Number(parts[2]);
+        var mpgs = JSON.parse(JSON.stringify(state.editorData.macroPages || []));
+        var btns = mpgs[mpi] && mpgs[mpi].buttons;
+        var swap = mbi + dir;
+        if (!btns || swap < 0 || swap >= btns.length) return;
+        var tmpB = btns[mbi]; btns[mbi] = btns[swap]; btns[swap] = tmpB;
+        return saveMacroPages(t.el, mpgs);
+      }
+      case 'data-ed-dupe-macro': {
+        if (!state.editorData) return;
+        var dpi = Number(parts[0]), dbi = Number(parts[1]);
+        var dpgs = JSON.parse(JSON.stringify(state.editorData.macroPages || []));
+        var srcB = dpgs[dpi] && dpgs[dpi].buttons && dpgs[dpi].buttons[dbi];
+        if (!srcB) return;
+        var copyB = JSON.parse(JSON.stringify(srcB));
+        copyB.id = srcB.id + '-copy-' + Date.now().toString(36);
+        copyB.label = srcB.label + ' copy';
+        dpgs[dpi].buttons.splice(dbi + 1, 0, copyB);
+        return saveMacroPages(t.el, dpgs);
+      }
+      case 'data-ed-test-macro':
+        return feedback(t.el, api('/api/action/' + encodeURIComponent(v), 'POST'), true);
+      case 'data-apply-template':
+        return feedback(t.el, api('/api/evolution/template', 'POST', { templateId: v, mode: 'merge' }).then(function (r) {
+          if (r && r.template && r.template.pages) {
+            store.set('spareglass.pages', r.template.pages.join(','));
+            if (r.template.mode) { mode = r.template.mode; store.set('spareglass.mode', mode); }
+          }
+          toast({ level: 'info', kind: 'info', title: 'Template applied', body: (r && r.template && r.template.name) || v });
+          return poll();
+        }), true);
+      case 'data-pair-template':
+        return api('/api/screens/pair', 'POST', { templateId: v }).then(function (r) {
+          state.pairCode = r;
+          state.setupWizard = false; state.editorSheet = false; state.sheet = true;
+          renderSheet(); loadScreens();
+        });
       case 'data-ed-add-macro': {
         var f = $('ed-macro-form');
         if (!f || !state.editorData) return;
@@ -2574,9 +2676,13 @@
         var target = (f.querySelector('[name="url"]').value || '').trim();
         if (!lbl || !target) return;
         var isUrl = /^https?:\/\//i.test(target);
+        var iconIn = (f.querySelector('[name="icon"]') || {}).value || '';
+        var colorIn = ((f.querySelector('[name="color"]') || {}).value || '').trim().toLowerCase();
+        var scopeIn = ((f.querySelector('[name="scope"]') || {}).value || '').trim().toLowerCase();
         var btn = isUrl
-          ? { id: 'm-' + Date.now().toString(36), label: lbl, icon: '↗', color: 'blue', type: 'url', value: target }
-          : { id: 'm-' + Date.now().toString(36), label: lbl, icon: '◎', color: 'gray', type: 'open', args: ['-a', target] };
+          ? { id: 'm-' + Date.now().toString(36), label: lbl, icon: iconIn || '↗', color: colorIn || 'blue', type: 'url', value: target }
+          : { id: 'm-' + Date.now().toString(36), label: lbl, icon: iconIn || '◎', color: colorIn || 'gray', type: 'open', args: ['-a', target] };
+        if (scopeIn === 'act' || scopeIn === 'admin') btn.scope = scopeIn;
         var pgs2 = JSON.parse(JSON.stringify(state.editorData.macroPages || []));
         var pgObj = pgs2.find(function (x) { return x.name.toLowerCase() === pName.toLowerCase(); });
         if (!pgObj) { pgObj = { name: pName, buttons: [] }; pgs2.push(pgObj); }

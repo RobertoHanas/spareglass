@@ -82,6 +82,16 @@ Spareglass is the **only zero-dependency, local-only, old-device-native (2018 An
 
 ---
 
+## Evolution layer (templates, forecast, auto rules)
+
+Role templates with QR pairing, visual editor live preview with reorder,
+duplicate and test, quota burn-rate forecast, auto page rules with quiet
+hours, per-action scopes, per-screen profiles and demo data ship in
+`src/evolution.js` with tests in `test/evolution.test.js`. Design notes and
+the wider-options lesson are in `docs/evolution.md`. Widget sprawl, a
+native Android app, Windows/Linux ports and streamer decks remain
+non-goals; the wedge is the founder and agent cockpit.
+
 ## Non-goals
 - **Custom hardware / ESP32 / firmware / Bluetooth pairing** — Spareglass is for screens you already own.
 - **Stack rewrites (Go, Flutter, React/Webpack bundlers)** — Stays zero-dependency Node + ES2017 web UI.

@@ -7,6 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { checkModuleManifest } from './evolution.js';
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -39,6 +40,9 @@ export class ModuleManager {
         const raw = await fs.readFile(path.join(dir, 'manifest.json'), 'utf8');
         const m = JSON.parse(raw);
         if (!m || !ID_RE.test(String(m.id || ''))) continue;
+        const manifestCheck = checkModuleManifest(m);
+        if (!manifestCheck.ok) { this.log(`module ${m.id} manifest rejected:`, manifestCheck.errors.join('; ')); continue; }
+        for (const w of manifestCheck.warnings) this.log(`module ${m.id} manifest warning:`, w);
         const mod = {
           id: m.id,
           name: String(m.name || m.id),
@@ -47,6 +51,8 @@ export class ModuleManager {
           env: Array.isArray(m.env) ? m.env.map(String) : [],
           refreshSeconds: Math.max(30, Number(m.refreshSeconds) || 300),
           version: String(m.version || '1.0.0'),
+          sendsOutsideMac: Array.isArray(m.sendsOutsideMac) ? m.sendsOutsideMac.map(String) : null,
+          manifestWarnings: manifestCheck.warnings,
           builtin: dir.startsWith(path.join(this.root, 'modules') + path.sep),
           dir,
           server: null,
@@ -72,8 +78,8 @@ export class ModuleManager {
       }
     }
     this._clientJs = clientParts.join('\n\n');
-    this.state.list = [...this.modules.values()].map(({ id, name, section, description, env, version, builtin }) => ({
-      id, name, section, description, env, version, builtin,
+    this.state.list = [...this.modules.values()].map(({ id, name, section, description, env, version, builtin, sendsOutsideMac, manifestWarnings }) => ({
+      id, name, section, description, env, version, builtin, sendsOutsideMac, manifestWarnings,
     }));
     return this.state.list;
   }

@@ -4264,3 +4264,13 @@ body.tv .lim-track {
 .tl-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
 .tl-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--dim); }
 .tl-text { font-size: 13px; color: var(--text); word-break: break-word; }
+/* evolution: templates, editor preview, forecast */
+.tpl-grid{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.tpl-card{flex:1 1 220px;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px;background:rgba(255,255,255,.04)}
+.ed-preview{border:1px dashed rgba(255,255,255,.22);border-radius:14px;padding:12px;margin:8px 0}
+.ed-keys{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.ed-key{pointer-events:none;min-width:92px}
+.ed-btn{display:inline-flex;gap:2px;align-items:center;margin:2px}
+.lim-sub.forecast{opacity:.85}
+.lim-sub.forecast.watch{color:#ff9f43}
+.lim-sub.forecast.critical,.lim-sub.forecast.exceeded{color:var(--bad)}

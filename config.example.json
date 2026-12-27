@@ -103,14 +103,14 @@
           {
             "id": "dnd",
             "label": "Work mode",
-            "icon": "☾",
+            "icon": "\u263e",
             "type": "shortcut",
             "value": "Work Mode On"
           },
           {
             "id": "sleep",
             "label": "Sleep display",
-            "icon": "☾",
+            "icon": "\u263e",
             "type": "exec",
             "cmd": "pmset",
             "args": [
@@ -125,7 +125,7 @@
           {
             "id": "k-spotlight",
             "label": "Spotlight",
-            "icon": "⌘␣",
+            "icon": "\u2318\u2423",
             "type": "keys",
             "key": "space",
             "modifiers": [
@@ -135,7 +135,7 @@
           {
             "id": "k-shot",
             "label": "Screenshot",
-            "icon": "◫",
+            "icon": "\u25eb",
             "type": "keys",
             "key": "4",
             "modifiers": [
@@ -146,7 +146,7 @@
           {
             "id": "k-mission",
             "label": "Mission Ctrl",
-            "icon": "▦",
+            "icon": "\u25a6",
             "type": "keys",
             "key": "up",
             "modifiers": [
@@ -161,7 +161,7 @@
           {
             "id": "lights",
             "label": "Desk light",
-            "icon": "✺",
+            "icon": "\u273a",
             "color": "amber",
             "type": "http",
             "method": "POST",
@@ -218,5 +218,25 @@
         "days": 7
       }
     }
+  },
+  "evolution": {
+    "template": "ai-coder",
+    "autoRules": [
+      "approval-waiting",
+      "pr-failed",
+      "quota-critical",
+      "meeting-soon",
+      "revenue-move",
+      "idle-numbers"
+    ],
+    "quietHours": {
+      "from": 23,
+      "to": 7
+    },
+    "actionScopes": {
+      "lock-screen": "admin",
+      "display-sleep": "admin"
+    },
+    "screens": {}
   }
 }
