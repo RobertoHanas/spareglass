@@ -279,8 +279,8 @@ export class AgentHub {
         s.status = 'working';
         s.activity = classifyActivity(null, 'UserPromptSubmit', evt.prompt) || 'thinking';
         s.turns = (s.turns || 0) + 1;
-        if (evt.prompt) s.lastPrompt = clip(evt.prompt, 140);
-        s.message = clip(evt.prompt) || 'Working';
+        if (evt.prompt && !/^\s*\[Image:/i.test(String(evt.prompt))) s.lastPrompt = clip(evt.prompt, 140);
+        s.message = (evt.prompt && !/^\s*\[Image:/i.test(String(evt.prompt))) ? clip(evt.prompt) : 'Working';
         break;
       case 'PreToolUse':
       case 'PostToolUse': {
@@ -361,8 +361,11 @@ export class AgentHub {
           s.activity = null;
           s.unseen = true;
           s.finishedAt = this.now();
-          s.message = 'Finished, waiting for your next prompt';
-          this.alert(s, 'done', `${s.project} finished`, 'Claude Code is done');
+          const lastMsg = typeof evt.last_assistant_message === 'string' && evt.last_assistant_message.trim()
+            ? clip(evt.last_assistant_message.replace(/\s+/g, ' ').trim(), 260) : null;
+          if (lastMsg) s.lastAssistant = lastMsg;
+          s.message = lastMsg || 'Finished, waiting for your next prompt';
+          this.alert(s, 'done', `${s.project} finished`, lastMsg || 'Claude Code is done');
         }
         break;
       case 'SessionEnd':
@@ -545,7 +548,7 @@ export class AgentHub {
     return { ok: true, answer: text.slice(0, 500) };
   }
 
-  decide(sessionId, requestId, behavior) {
+  decide(sessionId, requestId, behavior, message) {
     const s = this.sessions.get(sessionId);
     if (!s || !s.pending || s.pending.id !== requestId || !this.waiting.has(requestId)) {
       const e = new Error('request is no longer waiting'); e.status = 409; throw e;
@@ -553,9 +556,10 @@ export class AgentHub {
     if (behavior !== 'allow' && behavior !== 'deny') {
       const e = new Error('behavior must be allow or deny'); e.status = 400; throw e;
     }
+    const denyMsg = typeof message === 'string' && message.trim() ? message.trim().slice(0, 500) : 'Denied from Spareglass';
     this.waiting.get(requestId)(behavior === 'allow'
       ? { behavior: 'allow' }
-      : { behavior: 'deny', message: 'Denied from Spareglass' });
+      : { behavior: 'deny', message: denyMsg });
     return { ok: true };
   }
 
@@ -789,14 +793,20 @@ export class AgentHub {
     return sessions.map((s) => {
       const m = byId.get(s.id) || (s.cwd ? byKey.get(`${s.source}|${s.cwd}`) : null);
       if (!m) return s;
+      const cleanLivePrompt = s.lastPrompt && !/^\s*\[Image:/i.test(String(s.lastPrompt)) ? s.lastPrompt : null;
+      const lastAssistant = s.lastAssistant || m.lastAssistant || null;
+      const genericDone = s.status === 'done' && s.message === 'Finished, waiting for your next prompt';
       return {
         ...s,
+        title: s.title || m.title || null,
+        lastAssistant,
+        message: (genericDone && lastAssistant) ? lastAssistant : s.message,
         model: s.model || m.model || null,
         tokens: s.tokens != null ? s.tokens : (m.tokens != null ? m.tokens : m.tokensToday),
         cost: s.cost != null ? s.cost : (m.cost != null ? m.cost : null),
         contextPct: s.contextPct != null ? s.contextPct : (m.contextPct != null ? m.contextPct : null),
         turns: s.turns || m.turns || 0,
-        lastPrompt: s.lastPrompt || m.lastPrompt || null,
+        lastPrompt: cleanLivePrompt || m.lastPrompt || null,
       };
     });
   }

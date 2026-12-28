@@ -148,19 +148,46 @@ export function estimateContextPct(entry) {
 export function extractLastPrompt(text) {
   let prompt = null;
   eachJsonLine(text, (obj) => {
+    if (obj.type === 'last-prompt' && typeof obj.lastPrompt === 'string') {
+      const lp = obj.lastPrompt.replace(/\s+/g, ' ').trim();
+      if (lp && !/^\[Image:/i.test(lp)) prompt = lp.length > 140 ? lp.slice(0, 139) + '…' : lp;
+      return;
+    }
     if (obj.type !== 'user' || !obj.message) return;
     const c = obj.message.content;
     let s = '';
     if (typeof c === 'string') s = c;
     else if (Array.isArray(c)) {
-      const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string' && !/^\s*<(system-reminder|command-|local-command|task-notification)/i.test(x.text));
+      const part = c.find((x) => x && x.type === 'text' && typeof x.text === 'string'
+        && !/^\s*(<(system-reminder|command-|local-command|task-notification)|\[Image:)/i.test(x.text));
       if (part) s = part.text;
     }
     s = s.replace(/<\/?scheduled-task\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
-    if (!s || /^<(system-reminder|command-|local-command|task-notification)/i.test(s)) return;
+    if (!s || /^(<(system-reminder|command-|local-command|task-notification)|\[Image:)/i.test(s)) return;
     prompt = s.length > 140 ? s.slice(0, 139) + '…' : s;
   });
   return prompt;
+}
+
+export function extractClaudeMeta(text) {
+  let title = null;
+  let lastAssistant = null;
+  eachJsonLine(text, (obj) => {
+    if (obj.type === 'custom-title' && typeof obj.customTitle === 'string' && obj.customTitle.trim()) {
+      title = obj.customTitle.trim().slice(0, 80);
+    } else if (obj.type === 'agent-name' && typeof obj.agentName === 'string' && obj.agentName.trim() && !title) {
+      title = obj.agentName.trim().slice(0, 80);
+    } else if (obj.type === 'assistant' && obj.message && Array.isArray(obj.message.content)) {
+      const texts = obj.message.content
+        .filter((x) => x && x.type === 'text' && typeof x.text === 'string' && x.text.trim())
+        .map((x) => x.text.trim());
+      if (texts.length) {
+        const joined = texts.join(' ').replace(/\s+/g, ' ').trim();
+        lastAssistant = joined.length > 260 ? joined.slice(0, 259) + '…' : joined;
+      }
+    }
+  });
+  return { title, lastAssistant };
 }
 
 export function costOf(e, pricing) {
@@ -398,12 +425,14 @@ export class UsageCollector {
         if (!c || c.mtimeMs !== f.mtimeMs || c.size !== f.size) {
           let text;
           try { text = await fs.readFile(f.path, 'utf8'); } catch { continue; }
+          const claudeMeta = job.parse === parseClaudeFile ? extractClaudeMeta(text) : null;
           c = {
             mtimeMs: f.mtimeMs,
             size: f.size,
             entries: job.parse(text),
             lastPrompt: job.parse === parseClaudeFile ? extractLastPrompt(text) : null,
-            title: job.parse === parseAntigravityFile ? extractAntigravityTitle(f.path, text) : null,
+            lastAssistant: claudeMeta ? claudeMeta.lastAssistant : null,
+            title: job.parse === parseAntigravityFile ? extractAntigravityTitle(f.path, text) : (claudeMeta ? claudeMeta.title : null),
             stateHint: inferLogSessionState(text, f.mtimeMs, now),
           };
           this.cache.set(f.path, c);
@@ -422,6 +451,7 @@ export class UsageCollector {
             source: last.source,
             project: cwd ? path.basename(cwd.cwd) : (last.source === 'antigravity' ? 'Antigravity' : null),
             title: c.title || null,
+            lastAssistant: c.lastAssistant || null,
             cwd: cwd ? cwd.cwd : null,
             model: last.model,
             lastActive: Math.max(f.mtimeMs, last.ts),

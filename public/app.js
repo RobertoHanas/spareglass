@@ -1297,13 +1297,14 @@
       var proj = p.title || p.project || SRC_LABEL[p.source] || p.source;
       if (!p.title && p.source === 'antigravity' && proj === 'Antigravity' && shortId) proj = 'Antigravity · ' + shortId;
       live.push({
-        id: 'log:' + p.id, source: p.source, project: proj, cwd: p.cwd,
+        id: 'log:' + p.id, source: p.source, project: proj, title: p.title || null, cwd: p.cwd,
         status: active ? 'working' : 'idle', passive: true, updatedAt: p.lastActive,
         identity: clientIdentity(p.cwd || p.id || proj),
-        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday, cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt,
-        message: (active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
-          (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +
-          (p.model ? ' · ' + shortModel(p.model) : ''),
+        model: p.model, tokens: p.tokens != null ? p.tokens : p.tokensToday, cost: p.cost, turns: p.turns, contextPct: p.contextPct, lastPrompt: p.lastPrompt, lastAssistant: p.lastAssistant || null,
+        message: (!active && p.lastAssistant) ? p.lastAssistant
+          : ((active ? 'Active now' : 'Last active ' + ago(p.lastActive)) +
+            (p.tokensToday ? ' · ' + fmt(p.tokensToday) + ' tokens today' : (p.turns ? ' · ' + p.turns + ' turns' : '')) +
+            (p.model ? ' · ' + shortModel(p.model) : '')),
       });
     });
     return live;
@@ -1363,8 +1364,9 @@
     var maxAg = (state.expandedPage === 'agents') ? 12 : (mode === 'tv' ? 5 : 8);
     visSessions.slice(0, maxAg).forEach(function (s) {
       var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
+      var dispTitle = s.title && s.title !== s.project ? (s.title + ' · ' + s.project) : s.project;
       h += '<div class="agent st-' + s.status + ucls + '"><div class="agent-top">' + renderProjectMark(s) +
-        '<span class="aname">' + esc(s.project) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
+        '<span class="aname">' + esc(dispTitle) + '</span><span class="badge ' + s.source + '">' + (SRC_LABEL[s.source] || s.source) + '</span>' +
         renderActivityBadge(s) +
         (s.subagents ? '<span class="sub-pill">+' + s.subagents + ' sub</span>' : '') +
         '<span class="aago">' + esc(STATUS_LABEL[s.status] || s.status) + ' · ' + ago(s.updatedAt) + '</span></div>';
