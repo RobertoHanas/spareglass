@@ -2869,14 +2869,17 @@
     unlockAudio();
     var t = findTarget(ev.target);
     if (!t) {
-      if (mode === 'tv' && !state.expandedPage && !state.sheet) {
+      if (mode === 'tv' && !state.sheet) {
+        var sel = window.getSelection && String(window.getSelection() || '');
+        if (sel) return;
         var node = ev.target;
         while (node && node !== document) {
           var tag = node.tagName;
           if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A' || tag === 'LABEL') return;
           if (node.getAttribute && node.getAttribute('data-page-id')) {
             pause();
-            state.expandedPage = node.getAttribute('data-page-id');
+            var pid = node.getAttribute('data-page-id');
+            state.expandedPage = (state.expandedPage === pid ? null : pid);
             render();
             return;
           }
@@ -3164,7 +3167,11 @@
   function onKey(e) {
     unlockAudio();
     var k = e.keyCode;
-    if (k === 10009 || k === 27) { if (state.sheet) { closeSheet(); e.preventDefault(); } return; }
+    if (k === 10009 || k === 27) {
+      if (state.sheet) { closeSheet(); e.preventDefault(); }
+      else if (state.expandedPage) { state.expandedPage = null; render(); e.preventDefault(); }
+      return;
+    }
     var scope = state.sheet ? '#sheet button' : '.page.active button, body.tv .page button';
     var btns = Array.prototype.slice.call(document.querySelectorAll(scope));
     var idx = btns.indexOf(document.activeElement);
