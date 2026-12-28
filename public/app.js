@@ -2729,6 +2729,20 @@
     unlockAudio();
     var t = findTarget(ev.target);
     if (!t) {
+      if (mode === 'tv' && !state.expandedPage && !state.sheet) {
+        var node = ev.target;
+        while (node && node !== document) {
+          var tag = node.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A' || tag === 'LABEL') return;
+          if (node.getAttribute && node.getAttribute('data-page-id')) {
+            pause();
+            state.expandedPage = node.getAttribute('data-page-id');
+            render();
+            return;
+          }
+          node = node.parentNode;
+        }
+      }
       if (mode !== 'tv') { pause(); setPage(state.page + 1); }
       return;
     }
