@@ -65,7 +65,7 @@
     data: null, lastOk: 0, page: 0, pageIds: [], pausedUntil: 0, failing: false,
     macroPage: 0, peekUntil: 0, sheet: false, detailTile: null, detailGithub: null, appPicker: false, setupWizard: false, editorSheet: false, editorData: null, setupData: null, setupTests: {}, hookStatus: null, agentTimeline: null, agentFilter: 'all', updateInfo: null, installedApps: null, appFilter: '', expandedPage: null, audio: null, toastTimer: null, live: false,
     dashProject: null, dashLists: {}, dashLoading: {},
-    screens: null, pairCode: null, stopConfirm: null, selectedTile: null, lastAutoRule: '', editorPreview: null,
+    screens: null, pairCode: null, stopConfirm: null, selectedTile: null, lastAutoRule: '', editorPreview: null, optTab: 'quick',
   };
   function authScope() { return (state.data && state.data.auth && state.data.auth.scope) || 'admin'; }
   function canAct() { return authScope() !== 'view' && !(mode === 'tv' && authScope() === 'view'); }
@@ -1958,14 +1958,36 @@
     }
     if (!auto) state.lastAutoRule = '';
     var n = pages.length;
-    $('pages').className = state.expandedPage ? 'rows-1 expanded-wrap' : (n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1'));
-    $('pages').innerHTML = pages.map(function (p, i) {
+    var pagesEl = $('pages');
+    var savedScroll = {};
+    var prevPages = pagesEl.querySelectorAll('[data-page-id]');
+    for (var si = 0; si < prevPages.length; si++) {
+      var pe = prevPages[si], pid = pe.getAttribute('data-page-id');
+      var rec = { page: pe.scrollTop };
+      var cEl = pe.querySelector('.card'); if (cEl) rec.card = cEl.scrollTop;
+      var aEl = pe.querySelector('.agent-list'); if (aEl) rec.alist = aEl.scrollTop;
+      var dEl = pe.querySelector('.deck-grid'); if (dEl) rec.dgrid = dEl.scrollTop;
+      var lEl = pe.querySelector('.list'); if (lEl) rec.list = lEl.scrollTop;
+      savedScroll[pid] = rec;
+    }
+    pagesEl.className = state.expandedPage ? 'rows-1 expanded-wrap' : (n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1'));
+    pagesEl.innerHTML = pages.map(function (p, i) {
       var expBtn = mode === 'tv'
         ? '<button class="card-expand" data-expand-page="' + esc(p.id) + '" title="' + (state.expandedPage === p.id ? 'Back to overview grid' : 'Expand card') + '">' +
         (state.expandedPage === p.id ? '⤡ Overview' : '⤢') + '</button>'
         : '';
       return '<section class="page' + (i === state.page ? ' active' : '') + (state.expandedPage === p.id ? ' expanded' : '') + '" data-page-id="' + p.id + '">' + expBtn + p.html + '</section>';
     }).join('');
+    var nextPages = pagesEl.querySelectorAll('[data-page-id]');
+    for (var ri = 0; ri < nextPages.length; ri++) {
+      var ne = nextPages[ri], npid = ne.getAttribute('data-page-id'), sr = savedScroll[npid];
+      if (!sr) continue;
+      if (sr.page) ne.scrollTop = sr.page;
+      var ncEl = ne.querySelector('.card'); if (ncEl && sr.card) ncEl.scrollTop = sr.card;
+      var naEl = ne.querySelector('.agent-list'); if (naEl && sr.alist) naEl.scrollTop = sr.alist;
+      var ndEl = ne.querySelector('.deck-grid'); if (ndEl && sr.dgrid) ndEl.scrollTop = sr.dgrid;
+      var nlEl = ne.querySelector('.list'); if (nlEl && sr.list) nlEl.scrollTop = sr.list;
+    }
     renderSections();
     renderDots();
     renderBadges();
@@ -1974,13 +1996,17 @@
     renderAmbient();
     renderPendingBar();
     if (state.sheet) {
-      if (state.detailTile) renderDashTileSheet(state.detailTile);
-      else if (state.detailGithub) renderGithubSheet(state.detailGithub);
-      else if (state.appPicker) renderAppPickerSheet();
-      else if (state.setupWizard) renderSetupWizardSheet();
-      else if (state.editorSheet) renderEditorSheet();
-      else if (state.agentTimeline) renderAgentTimelineSheet();
-      else renderSheet();
+      var actEl = document.activeElement;
+      var editingSheet = actEl && $('sheet').contains(actEl) && (actEl.tagName === 'INPUT' || actEl.tagName === 'TEXTAREA' || actEl.tagName === 'SELECT');
+      if (!editingSheet) {
+        if (state.detailTile) renderDashTileSheet(state.detailTile);
+        else if (state.detailGithub) renderGithubSheet(state.detailGithub);
+        else if (state.appPicker) renderAppPickerSheet();
+        else if (state.setupWizard) renderSetupWizardSheet();
+        else if (state.editorSheet) renderEditorSheet();
+        else if (state.agentTimeline) renderAgentTimelineSheet();
+        else renderSheet();
+      }
     }
   }
 
@@ -2100,92 +2126,122 @@
     });
     return h + '</div></div>';
   }
-  function renderSheet() {
+  function setSheetHtml(html, resetScroll) {
+    var sh = $('sheet');
+    var prevInner = sh.querySelector('.sheet-inner');
+    var st = (!resetScroll && prevInner) ? prevInner.scrollTop : 0;
+    var outerSt = !resetScroll ? sh.scrollTop : 0;
+    sh.innerHTML = html;
+    sh.hidden = false;
+    if (!resetScroll) {
+      var nextInner = sh.querySelector('.sheet-inner');
+      if (nextInner && st) nextInner.scrollTop = st;
+      if (outerSt) sh.scrollTop = outerSt;
+    }
+  }
+  function renderSheet(resetScroll) {
     var d = state.data || {};
     var s = d.settings || {};
-    var h = '<div class="sheet-inner"><div class="sheet-head"><span>Options</span><button class="btn small" data-close-sheet="1">Done</button></div>';
-    h += '<div class="sgroup">Screen</div>';
-    h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
-    h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
-    h += toggleRow('OLED Ambient standby', prefs.ambient, 'data-pref="ambient"', 'Ultra-dim clock with pixel shift when idle (wakes on tap or agent alert)');
-    h += '<div class="srow"><div><div class="sl">Standby clock</div><div class="sh">Enter ultra-dim OLED/TV standby now</div></div>' +
-      '<button class="btn small" data-enter-ambient="1">Standby</button></div>';
-    if (canAct()) {
-      h += toggleRow('Allow approvals on this screen', prefs.approveHere, 'data-pref="approveHere"', 'Off by default on TVs so shared screens cannot approve agent tool calls');
-    }
-    h += '<div class="srow"><div class="sl">Layout mode</div><div class="schips">' +
-      '<button class="schip' + (mode === 'tv' ? ' on' : '') + '" data-layout-mode="tv">Grid (iPad / TV)</button>' +
-      '<button class="schip' + (mode !== 'tv' ? ' on' : '') + '" data-layout-mode="phone">Single card</button>' +
-      '</div></div>';
-    h += '<div class="srow"><div class="sl">Luminosity</div><div class="lum-wrap">' +
-      '<input class="lum-slider" type="range" min="15" max="100" step="5" value="' + esc(prefs.brightness) + '" data-pref-range="brightness" aria-label="Screen luminosity" />' +
-      '<span class="lum-val" id="lum-val">' + esc(prefs.brightness) + '%</span></div></div>';
-    if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
-      h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
-        'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
-    }
-    if (canFullscreen()) {
-      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
-        '<button class="btn small" data-fullscreen="1">' + (document.fullscreenElement || document.webkitFullscreenElement ? 'Exit' : 'Enter') + '</button></div>';
-    } else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
-      h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">On iPhone: Share > Add to Home Screen, then open Spareglass from that icon</div></div></div>';
-    }
-    h += '<div class="sgroup">Agent Watcher · every screen</div>';
-    h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
-    h += toggleRow('Auto-Caffeine while agents work', !!s.autoCaffeineAgents, 'data-setting="autoCaffeineAgents"', 'Keeps Mac awake automatically whenever an AI agent is actively working');
-    h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
-    if (d.focus) h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
-    h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
-    h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp', 'tmux'], 'agentApp');
-    h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
-    h += renderPosthogOptions(d);
-    h += '<div class="sgroup">This screen</div>';
-    h += toggleRow('Sound when an agent needs you', prefs.sound, 'data-pref="sound"');
-    h += toggleRow('Sound when an agent finishes', prefs.soundDone, 'data-pref="soundDone"');
-    if (typeof Notification !== 'undefined') {
-      h += toggleRow('Desktop notifications (needs you)', prefs.notify, 'data-pref="notify"', 'Opt-in; click opens the agent card');
-      h += toggleRow('Desktop notifications (finished)', prefs.notifyDone, 'data-pref="notifyDone"');
-    }
-    if (d.tickers && d.tickers.length) h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
-    h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
-    h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
-    h += toggleRow('Auto page rules', prefs.autoPage, 'data-pref="autoPage"', 'Approval, failing PR, quota forecast, meeting, revenue move, then idle back to numbers');
-    if (d.focus) h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
-    if (mode === 'tv' && d.tickers && d.tickers.length) h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
-    h += '<div class="sgroup">Role presets · this screen</div><div class="schips wrap">' +
-      '<button class="schip" data-setup-preset="all">Wall TV (All)</button>' +
-      '<button class="schip" data-setup-preset="needs,limits,macro,mac,focus">Desk Phone</button>' +
-      '<button class="schip" data-setup-preset="macro,mac">Macro Pad Only</button>' +
-      '<button class="schip" data-setup-preset="agents,sites,business,analytics,dashboards,github,apps">Founder Brief</button>' +
-      '<button class="schip" data-setup-preset="needs,costs,mac">Minimal</button>' +
-      '</div>';
-    h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
-    var ig = d.integrations || {};
-    var phOn = !!(d.posthog && d.posthog.configured);
-    var groups = [['needs', 'Agent deck'], ['limits', 'Limits (5h/7d)'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
-    if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
-    if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
-    if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
-    if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
-    if (ig.release && ig.release.configured) groups.push(['release', 'Release']);
-    if (ig.github && ig.github.configured) groups.push(['github', 'GitHub']);
-    if (d.focus) groups.push(['focus', 'Focus']);
-    if (d.macro && d.macro.length) groups.push(['macro', 'Macro pad']);
-    groups.push(['mac', 'Mac']);
-    groups.forEach(function (g) {
-      var on = pageAllowed(g[0], g[0]);
-      h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
+    var tab = state.optTab || 'quick';
+    if (tab === 'admin' && !isAdmin()) tab = 'quick';
+    var tabs = [['quick', 'Quick'], ['agents', 'Agents'], ['pages', 'Pages & Alerts']];
+    if (isAdmin()) tabs.push(['admin', 'Devices & Setup']);
+    var h = '<div class="sheet-inner"><div class="sheet-head"><span>Settings</span><button class="btn small" data-close-sheet="1">Done</button></div>';
+    h += '<div class="opt-tabs">';
+    tabs.forEach(function (tb) {
+      h += '<button class="opt-tab' + (tab === tb[0] ? ' on' : '') + '" data-opt-tab="' + tb[0] + '">' + tb[1] + '</button>';
     });
-    h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
-    if (isAdmin()) {
+    h += '</div>';
+
+    if (tab === 'quick') {
+      h += '<div class="sgroup">Screen</div>';
+      h += toggleRow('Keep screen on', prefs.keepAwake, 'data-pref="keepAwake"', awakeHint());
+      h += toggleRow('Dim at night', prefs.nightDim, 'data-pref="nightDim"', 'Automatically dim between 23:00 and 07:00');
+      h += toggleRow('OLED Ambient standby', prefs.ambient, 'data-pref="ambient"', 'Ultra-dim clock with pixel shift when idle (wakes on tap or agent alert)');
+      h += '<div class="srow"><div><div class="sl">Standby clock</div><div class="sh">Enter ultra-dim OLED/TV standby now</div></div>' +
+        '<button class="btn small" data-enter-ambient="1">Standby</button></div>';
+      if (canAct()) {
+        h += toggleRow('Allow approvals on this screen', prefs.approveHere, 'data-pref="approveHere"', 'Off by default on TVs so shared screens cannot approve agent tool calls');
+      }
+      h += '<div class="srow"><div class="sl">Layout mode</div><div class="schips">' +
+        '<button class="schip' + (mode === 'tv' ? ' on' : '') + '" data-layout-mode="tv">Grid (iPad / TV)</button>' +
+        '<button class="schip' + (mode !== 'tv' ? ' on' : '') + '" data-layout-mode="phone">Single card</button>' +
+        '</div></div>';
+      h += '<div class="srow"><div class="sl">Luminosity</div><div class="lum-wrap">' +
+        '<input class="lum-slider" type="range" min="15" max="100" step="5" value="' + esc(prefs.brightness) + '" data-pref-range="brightness" aria-label="Screen luminosity" />' +
+        '<span class="lum-val" id="lum-val">' + esc(prefs.brightness) + '%</span></div></div>';
+      if (!window.isSecureContext && /Android/.test(navigator.userAgent)) {
+        h += '<div class="srow"><div><div class="sl">Install as an app</div><div class="sh">Chrome only installs apps from https:// links; this one is http, so it adds a shortcut. ' +
+          'Run "npm run https" where Spareglass runs and open the https link it prints (needs the Tailscale app on this phone).</div></div></div>';
+      }
+      if (canFullscreen()) {
+        h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">Hides the browser bars on this device</div></div>' +
+          '<button class="btn small" data-fullscreen="1">' + (document.fullscreenElement || document.webkitFullscreenElement ? 'Exit' : 'Enter') + '</button></div>';
+      } else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
+        h += '<div class="srow"><div><div class="sl">Full screen</div><div class="sh">On iPhone: Share > Add to Home Screen, then open Spareglass from that icon</div></div></div>';
+      }
+    } else if (tab === 'agents') {
+      h += '<div class="sgroup">Agent Watcher · every screen</div>';
+      h += toggleRow('Away mode', s.away, 'data-setting="away"', 'Approve or deny Claude Code permission requests from a screen');
+      h += toggleRow('Auto-Caffeine while agents work', !!s.autoCaffeineAgents, 'data-setting="autoCaffeineAgents"', 'Keeps Mac awake automatically whenever an AI agent is actively working');
+      h += chips('Wait for a decision', s.approveWaitSec, [30, 60, 90, 115], 'approveWaitSec', ['30s', '60s', '90s', '115s']);
+      if (d.focus) h += toggleRow('Quiet "finished" alerts during focus', s.holdDuringFocus, 'data-setting="holdDuringFocus"', '"Needs you" alerts always come through');
+      h += chips('Keep finished sessions', s.keepFinishedMin, [15, 30, 60, 120], 'keepFinishedMin', ['15m', '30m', '1h', '2h']);
+      h += chips('Open sessions in', s.agentApp, ['iTerm', 'Terminal', 'Ghostty', 'Warp', 'tmux'], 'agentApp');
+      h += chips('Editor', s.editorApp, ['Antigravity', 'Cursor', 'Visual Studio Code', 'Zed'], 'editorApp', ['Antigravity', 'Cursor', 'VS Code', 'Zed']);
+      if (isAdmin()) {
+        var hs = state.hookStatus;
+        var hkHint = hs
+          ? ('Claude: ' + (hs.claude && hs.claude.installed ? 'installed ✓' : 'missing') + ' · Codex: ' + (hs.codex && hs.codex.installed ? 'installed ✓' : (hs.codex && hs.codex.dirExists ? 'missing' : 'not found')))
+          : 'Check or install Claude Code & Codex hooks for live alerts';
+        h += '<div class="sgroup">Hooks</div>';
+        h += '<div class="srow"><div><div class="sl">Agent Hooks (Claude &amp; Codex)</div><div class="sh">' + esc(hkHint) + '</div></div>' +
+          '<button class="btn small" data-install-hooks="1">Install / Repair</button></div>';
+      }
+    } else if (tab === 'pages') {
+      h += '<div class="sgroup">Role presets · this screen</div><div class="schips wrap">' +
+        '<button class="schip" data-setup-preset="all">Wall TV (All)</button>' +
+        '<button class="schip" data-setup-preset="needs,limits,macro,mac,focus">Desk Phone</button>' +
+        '<button class="schip" data-setup-preset="focus">Ikuna Focus</button>' +
+        '<button class="schip" data-setup-preset="macro,mac">Macro Pad Only</button>' +
+        '<button class="schip" data-setup-preset="agents,sites,business,analytics,dashboards,github,apps">Founder Brief</button>' +
+        '<button class="schip" data-setup-preset="needs,costs,mac">Minimal</button>' +
+        '</div>';
+      h += '<div class="sgroup">Pages on this screen</div><div class="schips wrap">';
+      var ig = d.integrations || {};
+      var phOn = !!(d.posthog && d.posthog.configured);
+      var groups = [['needs', 'Agent deck'], ['limits', 'AI Quotas'], ['agents', 'Agents'], ['tokens', 'Tokens'], ['costs', 'Costs']];
+      if (phOn) { groups.push(['sites', 'Websites (Now)']); groups.push(['analytics', 'Analytics']); groups.push(['dashboards', 'Dashboards']); }
+      if (d.tickers && d.tickers.length) groups.push(['business', 'Business']);
+      if (ig.searchConsole && ig.searchConsole.configured) groups.push(['search', 'Search Console']);
+      if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
+      if (ig.release && ig.release.configured) groups.push(['release', 'Release']);
+      if (ig.github && ig.github.configured) groups.push(['github', 'GitHub']);
+      if (d.focus) groups.push(['focus', 'Focus']);
+      if (d.macro && d.macro.length) groups.push(['macro', 'Macro pad']);
+      groups.push(['mac', 'Mac']);
+      groups.forEach(function (g) {
+        var on = pageAllowed(g[0], g[0]);
+        h += '<button class="schip' + (on ? ' on' : '') + '" data-page-toggle="' + g[0] + '">' + g[1] + '</button>';
+      });
+      h += '</div><div class="sh">Tip: open this screen with <code>&amp;pages=macro,agents</code> to make it a dedicated macro pad.</div>';
+      h += renderPosthogOptions(d);
+      h += '<div class="sgroup">Alerts &amp; behavior · this screen</div>';
+      h += toggleRow('Sound when an agent needs you', prefs.sound, 'data-pref="sound"');
+      h += toggleRow('Sound when an agent finishes', prefs.soundDone, 'data-pref="soundDone"');
+      if (typeof Notification !== 'undefined') {
+        h += toggleRow('Desktop notifications (needs you)', prefs.notify, 'data-pref="notify"', 'Opt-in; click opens the agent card');
+        h += toggleRow('Desktop notifications (finished)', prefs.notifyDone, 'data-pref="notifyDone"');
+      }
+      if (d.tickers && d.tickers.length) h += toggleRow('Sound on business ticks', prefs.soundTicker, 'data-pref="soundTicker"');
+      h += toggleRow('Flash the screen', prefs.flash, 'data-pref="flash"');
+      h += toggleRow('Jump to Agents on requests', prefs.jump, 'data-pref="jump"');
+      h += toggleRow('Auto page rules', prefs.autoPage, 'data-pref="autoPage"', 'Approval, failing PR, quota forecast, meeting, revenue move, then idle back to numbers');
+      if (d.focus) h += toggleRow('Full-screen focus display', prefs.takeover, 'data-pref="takeover"', 'Takes over while Focus Shield or a deep block runs');
+      if (mode === 'tv' && d.tickers && d.tickers.length) h += toggleRow('Ticker crawl', prefs.marquee, 'data-pref="marquee"');
+    } else if (tab === 'admin' && isAdmin()) {
       h += renderPairingOptions();
-      var hs = state.hookStatus;
-      var hkHint = hs
-        ? ('Claude: ' + (hs.claude && hs.claude.installed ? 'installed ✓' : 'missing') + ' · Codex: ' + (hs.codex && hs.codex.installed ? 'installed ✓' : (hs.codex && hs.codex.dirExists ? 'missing' : 'not found')))
-        : 'Check or install Claude Code & Codex hooks for live alerts';
-      h += '<div class="srow"><div><div class="sl">Agent Hooks (Claude &amp; Codex)</div><div class="sh">' + esc(hkHint) + '</div></div>' +
-        '<button class="btn small" data-install-hooks="1">Install / Repair</button></div>';
-      h += '<div class="sgroup">Setup &amp; Updates · admin</div>' +
+      h += '<div class="sgroup">Setup &amp; Editors · admin</div>' +
         '<div class="srow"><div><div class="sl">Setup &amp; Integrations Wizard</div><div class="sh">Configure API keys, test connections, or apply a starter preset</div></div>' +
         '<button class="btn small" data-open-setup="1">Open wizard</button></div>' +
         '<div class="srow"><div><div class="sl">Macro Pad &amp; Tickers Editor</div><div class="sh">Add or remove macro buttons and business tickers without editing JSON</div></div>' +
@@ -2203,8 +2259,7 @@
         (ab.source ? ' · <a href="' + esc(ab.source) + '" target="_blank" rel="noopener">Source code</a>' : '') + '</div>';
     }
     h += '</div>';
-    $('sheet').innerHTML = h;
-    $('sheet').hidden = false;
+    setSheetHtml(h, resetScroll);
   }
   function renderPairingOptions() {
     var h = '<div class="sgroup">Paired screens &amp; audit · admin</div>';
@@ -2754,7 +2809,7 @@
   var ATTRS = ['data-action', 'data-refresh', 'data-dot', 'data-decide', 'data-answer-option', 'data-answer-send',
     'data-tile-select', 'data-agent-open', 'data-agent-dismiss', 'data-agent-seen', 'data-agent-hide', 'data-agent-interrupt', 'data-agent-stop',
     'data-agent-resume', 'data-prompt-send', 'data-prompt-cancel', 'data-pair-create', 'data-revoke-screen',
-    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-move-macro', 'data-ed-dupe-macro', 'data-ed-test-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-apply-template', 'data-pair-template', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks', 'data-agent-timeline', 'data-agent-filter', 'data-agent-pin', 'data-agent-compact',
+    'data-setting', 'data-setting-value', 'data-pref', 'data-pref-value', 'data-page-toggle', 'data-open-sheet', 'data-close-sheet', 'data-opt-tab', 'data-dash-tile', 'data-gh-view', 'data-open-apps', 'data-open-app', 'data-app-toggle', 'data-app-reset', 'data-open-setup', 'data-setup-preset', 'data-setup-save', 'data-setup-test', 'data-check-update', 'data-apply-update', 'data-open-editor', 'data-ed-add-macro', 'data-ed-del-macro', 'data-ed-move-macro', 'data-ed-dupe-macro', 'data-ed-test-macro', 'data-ed-add-ticker', 'data-ed-del-ticker', 'data-apply-template', 'data-pair-template', 'data-enter-ambient', 'data-layout-mode', 'data-expand-page', 'data-install-hooks', 'data-agent-timeline', 'data-agent-filter', 'data-agent-pin', 'data-agent-compact',
     'data-macro-page', 'data-focus-start', 'data-focus-stop', 'data-goto', 'data-ph-project', 'data-ph-browse', 'data-ph-dash', 'data-fullscreen', 'data-section'];
   function findTarget(el) {
     while (el && el !== document) {
@@ -2822,6 +2877,9 @@
           toast({ level: 'info', kind: 'info', title: 'Hooks updated', body: 'Restart running Claude/Codex sessions to pick them up' });
           if (state.sheet) renderSheet();
         }));
+      case 'data-opt-tab':
+        state.optTab = v || 'quick';
+        return renderSheet(true);
       case 'data-expand-page':
         state.expandedPage = (state.expandedPage === v ? null : v);
         return render();
@@ -2897,8 +2955,9 @@
       case 'data-pair-template':
         return api('/api/screens/pair', 'POST', { templateId: v }).then(function (r) {
           state.pairCode = r;
+          state.optTab = 'admin';
           state.setupWizard = false; state.editorSheet = false; state.sheet = true;
-          renderSheet(); loadScreens();
+          renderSheet(true); loadScreens();
         });
       case 'data-ed-add-macro': {
         var f = $('ed-macro-form');
