@@ -1586,13 +1586,17 @@
       '</div></div>';
     h += '</div>';
 
-    // Full-width 4-tile KPI strip
+    // Full-width KPI strip matching Ikuna Dashboard (Focus Score, Active Time, Switches, Breaks)
     var scoreCol = f.focusScore != null ? (f.focusScore >= 75 ? 'var(--good)' : (f.focusScore >= 50 ? 'var(--warn)' : 'var(--bad)')) : 'var(--text)';
+    var swVal = f.switchesToday != null ? f.switchesToday : f.switches15;
+    var swLbl = f.switchesToday != null ? 'Switches today' : 'Switches 15m';
+    var brkVal = f.breakTodaySec ? dur(f.breakTodaySec) : (f.blockCount ? String(f.blockCount) : '0m');
+    var brkLbl = f.breakTodaySec ? ('Breaks (' + (f.breakCount || 0) + ')') : 'Deep blocks';
     h += '<div class="fk-kpis">' +
       '<div class="fk-kpi"><div class="fk-kval" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div><div class="fk-klbl">Focus score</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active today</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + (f.blockCount || 0) + '</div><div class="fk-klbl">Deep blocks</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + f.switches15 + '</div><div class="fk-klbl">Switches 15m</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active time</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + swVal + '</div><div class="fk-klbl">' + swLbl + '</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + brkVal + '</div><div class="fk-klbl">' + brkLbl + '</div></div>' +
       '</div>';
 
     // Where time went + Top apps today
@@ -1605,7 +1609,7 @@
         cats.slice(0, 5).forEach(function (c) {
           var col = CAT_COLORS[c.category] || '#7d8794';
           h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl"><i class="fk-dot" style="background:' + col + '"></i>' +
-            esc(c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
+            esc(c.label || c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
             '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, c.pct) + '%;background:' + col + '"></div></div></div>';
         });
         h += '</div>';

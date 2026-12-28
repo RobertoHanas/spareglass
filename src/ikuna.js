@@ -117,12 +117,20 @@ export class McpStdioClient {
 const DISTRACTING = new Set(['entertainment', 'social', 'games']);
 
 // Pure: turn Ikuna data into what the focus display shows.
-export function computeFocus({ sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
-  const work = ((sessions && sessions.workSessions) || []).map((w) => ({
+// Accepts either `daySummary` (from `get_activity_summary`, exact full-day
+// totals matching the Ikuna app) or legacy `sessions` + `recent` objects.
+export function computeFocus({ daySummary, sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
+  const ds = (daySummary && daySummary.summary) || daySummary || null;
+  const rawWork = (ds && Array.isArray(ds.workSessions) ? ds.workSessions : null)
+    || ((sessions && sessions.workSessions) || []);
+  const rawBlocks = (ds && Array.isArray(ds.focusBlocks) ? ds.focusBlocks : null)
+    || ((sessions && sessions.focusBlocks) || []);
+
+  const work = rawWork.map((w) => ({
     start: Date.parse(w.startedAt), end: Date.parse(w.endedAt), category: w.category || 'other',
     app: w.primaryApplication || '', activeSeconds: w.activeSeconds || 0,
   })).filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end)).sort((a, b) => a.start - b.start);
-  const blocks = ((sessions && sessions.focusBlocks) || []).map((b) => ({
+  const blocks = rawBlocks.map((b) => ({
     start: Date.parse(b.startedAt), end: Date.parse(b.endedAt), category: b.category || 'other',
     app: b.primaryApplication || '', activeSeconds: b.activeSeconds || 0,
   })).filter((b) => Number.isFinite(b.start)).sort((a, b) => a.start - b.start);
@@ -133,35 +141,78 @@ export function computeFocus({ sessions, recent, shield, now = Date.now(), goalM
   const lastBlock = blocks[blocks.length - 1] || null;
   const inBlock = !!(lastBlock && now - lastBlock.end <= LIVE_MS);
   const switches15 = Math.max(0, work.filter((w) => w.start >= now - 15 * 60000).length - 1);
-  const deepTodaySec = blocks.reduce((a, b) => a + b.activeSeconds, 0);
-  const activeTodaySec = work.reduce((a, w) => a + w.activeSeconds, 0);
+  const deepTodaySec = ds && ds.deepWorkSeconds != null
+    ? Number(ds.deepWorkSeconds)
+    : blocks.reduce((a, b) => a + b.activeSeconds, 0);
+  const activeTodaySec = ds && ds.activeSeconds != null
+    ? Number(ds.activeSeconds)
+    : work.reduce((a, w) => a + w.activeSeconds, 0);
+  const breakTodaySec = ds && ds.breakSeconds != null ? Number(ds.breakSeconds) : 0;
+  const breakCount = ds && ds.breakCount != null ? Number(ds.breakCount) : 0;
+  const switchesToday = ds && ds.contextSwitchCount != null ? Number(ds.contextSwitchCount) : null;
   const shieldOn = !!(shield && shield.endsAt > now);
   const distracted = !!(live && DISTRACTING.has(live.category));
 
-  // Aggregate where time was spent today by category and by app.
-  const catMap = new Map();
-  const appMap = new Map();
+  // Prefer authoritative full-day categories & topApplications from get_activity_summary;
+  // fall back to aggregating workSessions when only sessions were passed.
+  const denom = Math.max(1, activeTodaySec);
+  let byCategory;
+  let topApps;
   let distractionSec = 0;
-  for (const w of work) {
-    const sec = Math.max(0, Number(w.activeSeconds) || 0);
-    if (!sec) continue;
-    const cat = w.category || 'other';
-    catMap.set(cat, (catMap.get(cat) || 0) + sec);
-    if (DISTRACTING.has(cat)) distractionSec += sec;
-    if (w.app) {
+  if (ds && Array.isArray(ds.categories) && ds.categories.length) {
+    byCategory = ds.categories
+      .map((c) => {
+        const sec = Math.max(0, Math.round(Number(c.activeSeconds) || 0));
+        const name = String(c.name || 'Other');
+        const key = name.toLowerCase().includes('brows') ? 'browse'
+          : (name.toLowerCase().includes('dev') ? 'development'
+            : (name.toLowerCase().includes('prod') ? 'productivity'
+              : (name.toLowerCase().includes('design') ? 'design'
+                : (name.toLowerCase().includes('comm') ? 'communication'
+                  : (name.toLowerCase().includes('social') ? 'social'
+                    : (name.toLowerCase().includes('entertain') ? 'entertainment' : 'other'))))));
+        return { category: key, label: name, seconds: sec, pct: Math.round((sec / denom) * 100) };
+      })
+      .filter((c) => c.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds);
+  } else {
+    const catMap = new Map();
+    for (const w of work) {
+      const sec = Math.max(0, Number(w.activeSeconds) || 0);
+      if (!sec) continue;
+      const cat = w.category || 'other';
+      catMap.set(cat, (catMap.get(cat) || 0) + sec);
+      if (DISTRACTING.has(cat)) distractionSec += sec;
+    }
+    byCategory = [...catMap.entries()]
+      .map(([category, seconds]) => ({ category, label: category, seconds: Math.round(seconds), pct: Math.round((seconds / denom) * 100) }))
+      .sort((a, b) => b.seconds - a.seconds);
+  }
+  if (ds && Array.isArray(ds.topApplications) && ds.topApplications.length) {
+    topApps = ds.topApplications
+      .map((a) => {
+        const sec = Math.max(0, Math.round(Number(a.activeSeconds) || 0));
+        if (a.isDistracting) distractionSec += sec;
+        return { app: String(a.name || ''), category: String(a.category || 'other'), seconds: sec, pct: Math.round((sec / denom) * 100) };
+      })
+      .filter((a) => a.app && a.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds)
+      .slice(0, 6);
+  } else {
+    const appMap = new Map();
+    for (const w of work) {
+      const sec = Math.max(0, Number(w.activeSeconds) || 0);
+      if (!sec || !w.app) continue;
+      const cat = w.category || 'other';
       const prev = appMap.get(w.app) || { app: w.app, category: cat, seconds: 0 };
       prev.seconds += sec;
       appMap.set(w.app, prev);
     }
+    topApps = [...appMap.values()]
+      .map((a) => ({ app: a.app, category: a.category, seconds: Math.round(a.seconds), pct: Math.round((a.seconds / denom) * 100) }))
+      .sort((a, b) => b.seconds - a.seconds)
+      .slice(0, 6);
   }
-  const denom = Math.max(1, activeTodaySec);
-  const byCategory = [...catMap.entries()]
-    .map(([category, seconds]) => ({ category, seconds: Math.round(seconds), pct: Math.round((seconds / denom) * 100) }))
-    .sort((a, b) => b.seconds - a.seconds);
-  const topApps = [...appMap.values()]
-    .map((a) => ({ app: a.app, category: a.category, seconds: Math.round(a.seconds), pct: Math.round((a.seconds / denom) * 100) }))
-    .sort((a, b) => b.seconds - a.seconds)
-    .slice(0, 6);
 
   let state;
   if (shieldOn) state = (switches15 >= driftSwitches || distracted) ? 'drifting' : 'deep';
@@ -170,16 +221,19 @@ export function computeFocus({ sessions, recent, shield, now = Date.now(), goalM
   else if (last && now - last.end < 15 * 60000) state = 'break';
   else state = 'away';
 
-  const summary = (recent && recent.recent && recent.recent.summary) || (recent && recent.summary) || {};
+  const summary = ds || (recent && recent.recent && recent.recent.summary) || (recent && recent.summary) || {};
   return {
     state,
     shield: shieldOn ? { startedAt: shield.startedAt, endsAt: shield.endsAt, minutes: shield.minutes } : null,
     current: live ? { app: live.app, category: live.category, since: live.start } : null,
     block: inBlock ? { since: lastBlock.start, app: lastBlock.app } : null,
     switches15,
+    switchesToday,
     driftSwitches,
     deepTodaySec: Math.round(deepTodaySec),
     activeTodaySec: Math.round(activeTodaySec),
+    breakTodaySec: Math.round(breakTodaySec),
+    breakCount,
     distractionSec: Math.round(distractionSec),
     deepPct: activeTodaySec > 0 ? Math.min(100, Math.round((deepTodaySec / activeTodaySec) * 100)) : 0,
     blockCount: blocks.length,
@@ -205,13 +259,22 @@ export class IkunaSource {
   async collect() {
     try {
       const today = dayKey(this.now());
-      const [sessions, recent] = await Promise.all([
-        this.client.callTool('get_sessions', { localDate: today, limit: 100 }),
-        this.client.callTool('get_recent_activity', {}),
-      ]);
+      let daySummary = null;
+      let sessions = null;
+      let recent = null;
+      try {
+        const res = await this.client.callTool('get_activity_summary', { localDate: today });
+        if (res && (res.summary || res.activeSeconds != null)) daySummary = res;
+      } catch { /* fall back to get_sessions + get_recent_activity */ }
+      if (!daySummary) {
+        [sessions, recent] = await Promise.all([
+          this.client.callTool('get_sessions', { localDate: today, limit: 100 }),
+          this.client.callTool('get_recent_activity', {}),
+        ]);
+      }
       if (this.shield && this.shield.endsAt <= this.now()) this.shield = null;
       this.focus = computeFocus({
-        sessions, recent, shield: this.shield, now: this.now(),
+        daySummary, sessions, recent, shield: this.shield, now: this.now(),
         goalMinutes: this.goalMinutes, driftSwitches: this.driftSwitches,
       });
       this.error = null;
