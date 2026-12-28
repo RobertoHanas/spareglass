@@ -1457,9 +1457,9 @@ code {
   right: 0;
   bottom: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, .7);
+  background: var(--bg);
   display: flex;
-  justify-content: flex-end;
+  justify-content: center;
 }
 
 #sheet[hidden] {
@@ -1468,13 +1468,12 @@ code {
 
 .sheet-inner {
   width: 100%;
-  max-width: 520px;
+  max-width: 960px;
   height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  background: #0a0c0f;
-  border-left: 1px solid var(--line);
-  padding: max(16px, env(safe-area-inset-top)) 20px 40px;
+  background: var(--bg);
+  padding: max(20px, env(safe-area-inset-top)) 24px 48px;
 }
 
 .sheet-head {
@@ -5228,17 +5227,41 @@ body.tv #pages:not(.expanded-wrap) .page {
 
 /* Settings segmented tab bar */
 .opt-tabs {
-  display: flex; flex-wrap: wrap; padding: 4px; margin: 4px 0 12px;
-  border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .08);
 }
+
 .opt-tab {
-  flex: 1 1 auto; padding: 8px 10px; border-radius: 9px; border: 0;
-  background: transparent; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600;
-  cursor: pointer; text-align: center;
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
 }
-.opt-tab.on { background: rgba(124,196,255,.18); color: var(--text); }
-.qdial-pct.md { font-size: 18px; }
-.qdial-pct.sm { font-size: 15px; }
+
+.opt-tab.on {
+  background: rgba(124, 196, 255, .18);
+  color: var(--text);
+}
+
+.qdial-pct.md {
+  font-size: 18px;
+}
+
+.qdial-pct.sm {
+  font-size: 15px;
+}
 
 /* Overview scroll + redesigned Ikuna Focus bento dashboard */
 body.tv .card { overflow-y: auto; -webkit-overflow-scrolling: touch; }
