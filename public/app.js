@@ -1557,21 +1557,45 @@
     var f = fs.focus;
     if (!f) return h + '<div class="muted">Waiting for Ikuna…</div></div>';
     var st = FOCUS[f.state] || FOCUS.away;
-    h += '<div class="focus-hero">' + ring(f, mode === 'tv' ? 140 : 112) + '<div class="fhero-text">' +
+    var pct = Math.min(100, f.deepTodaySec / (f.goalSec || 1) * 100);
+    var shieldOn = !!(f && f.shield);
+
+    // Top bento row: Live Focus Hero + Dedicated Focus Shield Timer
+    h += '<div class="fk-top">';
+    h += '<div class="fk-hero-card"><div class="focus-hero">' + ring(f, mode === 'tv' ? 116 : 100) + '<div class="fhero-text">' +
       '<div class="fword" style="color:' + st.color + '">' + st.word + '</div>';
-    if (f.shield) h += '<div class="fsub"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span> left · back at ' + hm(f.shield.endsAt) + '</div>';
+    if (shieldOn) h += '<div class="fsub"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span> left · back at ' + hm(f.shield.endsAt) + '</div>';
     else if (f.current) h += '<div class="fsub">' + esc(f.current.app) + ' · ' + esc(f.current.category) + ' · ' + dur((Date.now() - f.current.since) / 1000) + '</div>';
     else if (f.lastActivity) h += '<div class="fsub">Last activity ' + hm(f.lastActivity) + '</div>';
-    h += '</div></div>';
-    var pct = Math.min(100, f.deepTodaySec / (f.goalSec || 1) * 100);
-    h += '<div class="goal"><div class="goal-bar"><div style="width:' + pct.toFixed(1) + '%"></div></div>' +
+    h += '<div class="goal fk-goal"><div class="goal-bar"><div style="width:' + pct.toFixed(1) + '%;background:' + st.color + '"></div></div>' +
       '<div class="goal-text">' + dur(f.deepTodaySec) + ' deep work of ' + dur(f.goalSec) + ' goal' +
-      (f.deepPct != null && f.activeTodaySec ? ' · ' + f.deepPct + '% deep ratio' : '') + '</div></div>';
-    h += '<div class="row">' + stat(f.focusScore != null ? f.focusScore : '–', 'focus score') +
-      stat(dur(f.activeTodaySec), 'active today') +
-      stat(f.switches15, 'switches 15m') +
-      stat(f.attentionSpanSec != null ? dur(f.attentionSpanSec).replace('0m', '<1m') : '–', 'attention') + '</div>';
+      (f.deepPct != null && f.activeTodaySec ? ' · ' + f.deepPct + '% deep' : '') + '</div></div>';
+    h += '</div></div></div>';
 
+    h += '<div class="fk-shield-card"><div class="fk-ptitle">Focus Shield</div>' +
+      '<div class="fk-shield-val">' + (shieldOn
+        ? '<span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span>'
+        : 'Ready') + '</div>' +
+      '<div class="fk-shield-sub">' + (shieldOn ? 'Ends at ' + hm(f.shield.endsAt) : 'Start a distraction-free block') + '</div>' +
+      '<div class="fk-timers">' + (shieldOn
+        ? '<button class="fk-tbtn stop" data-focus-stop="1">End focus</button>'
+        : '<button class="fk-tbtn" data-focus-start="15">15m</button>' +
+          '<button class="fk-tbtn" data-focus-start="25">25m</button>' +
+          '<button class="fk-tbtn" data-focus-start="50">50m</button>' +
+          '<button class="fk-tbtn" data-focus-start="90">90m</button>') +
+      '</div></div>';
+    h += '</div>';
+
+    // Full-width 4-tile KPI strip
+    var scoreCol = f.focusScore != null ? (f.focusScore >= 75 ? 'var(--good)' : (f.focusScore >= 50 ? 'var(--warn)' : 'var(--bad)')) : 'var(--text)';
+    h += '<div class="fk-kpis">' +
+      '<div class="fk-kpi"><div class="fk-kval" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div><div class="fk-klbl">Focus score</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active today</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + (f.blockCount || 0) + '</div><div class="fk-klbl">Deep blocks</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + f.switches15 + '</div><div class="fk-klbl">Switches 15m</div></div>' +
+      '</div>';
+
+    // Where time went + Top apps today
     var cats = f.byCategory || [];
     var apps = f.topApps || [];
     if (cats.length || apps.length) {
@@ -1598,9 +1622,9 @@
       }
       h += '</div>';
     }
-    h += timeline(f);
+    h += '<div class="fk-tl-card"><div class="fk-ptitle">Today\'s timeline</div>' + timeline(f) + '</div>';
     if (fs.error) h += '<div class="error">' + esc(fs.error) + '</div>';
-    return h + focusButtons(f) + '</div>';
+    return h + '</div>';
   }
 
   function renderTakeover() {
