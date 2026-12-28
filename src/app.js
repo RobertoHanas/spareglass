@@ -556,8 +556,9 @@ export function createApp(config, deps = {}) {
       const r = await actions.run(m[1]);
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.run', detail: m[1] });
       log('action', m[1]);
-      if (/^(vol-|mic-mute|caffeine|play-pause|dark-mode)/.test(m[1])) {
-        getSystem().then((sys) => { system = sys; events.send('refresh', { at: Date.now() }); }).catch(() => {});
+      if (/^(vol-|mic-mute|caffeine|play-pause|prev-track|next-track|dark-mode)/.test(m[1])) {
+        const delay = /^(play-pause|prev-track|next-track)$/.test(m[1]) ? 260 : 60;
+        setTimeout(() => { events.send('refreshed', { generatedAt: Date.now() }); }, delay);
       }
       return r;
     }],

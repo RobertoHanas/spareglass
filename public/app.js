@@ -1545,6 +1545,8 @@
   function ctrlSvg(id) {
     var s = '<svg class="csvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
     var map = {
+      'play': '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+      'pause': '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',
       'play-pause': '<polygon points="5 4 14 12 5 20 5 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="20" y1="5" x2="20" y2="19"/>',
       'm-play': '<polygon points="5 4 14 12 5 20 5 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="20" y1="5" x2="20" y2="19"/>',
       'm-prev': '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
@@ -1577,6 +1579,45 @@
     return map[id] ? s + map[id] + '</svg>' : '';
   }
 
+  function fmtClock(sec) {
+    var n = Math.max(0, Math.floor(Number(sec) || 0));
+    var m = Math.floor(n / 60), s = n % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function renderMediaPlayer(m) {
+    if (!m || !m.track) return '';
+    var isSpotify = m.app === 'Spotify';
+    var elapsed = m.positionSec || 0;
+    if (m.playing && m.sampledAt) elapsed = Math.min(m.durationSec || 99999, elapsed + Math.max(0, Math.floor((Date.now() - m.sampledAt) / 1000)));
+    var pct = m.durationSec > 0 ? Math.min(100, Math.round((elapsed / m.durationSec) * 100)) : 0;
+    var art = m.artworkUrl
+      ? '<img class="mp-art" src="' + esc(m.artworkUrl) + '" alt="" referrerpolicy="no-referrer" />'
+      : '<div class="mp-art mp-art-fb">' + (isSpotify ? '♫' : '♪') + '</div>';
+    var sub = [m.artist, m.album].filter(Boolean).join(' · ');
+    var badge = '<span class="mp-badge' + (m.playing ? ' live' : '') + (isSpotify ? ' sp' : '') + '">' +
+      '<span class="mp-dot"></span>' + esc(m.app) + (m.playing ? ' · Playing' : ' · Paused') + '</span>';
+    var ctrls = canAct()
+      ? '<div class="mp-ctrls">' +
+        '<button class="mp-btn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
+        '<button class="mp-btn mp-play' + (m.playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (m.playing ? 'Pause' : 'Play') + '">' +
+        ctrlSvg(m.playing ? 'pause' : 'play') + '</button>' +
+        '<button class="mp-btn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
+        '</div>'
+      : '';
+    var prog = m.durationSec > 0
+      ? '<div class="mp-prog"><span class="mp-t">' + fmtClock(elapsed) + '</span>' +
+        '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
+        '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
+      : '';
+    return '<div class="mp-card' + (isSpotify ? ' sp' : '') + (m.playing ? ' playing' : ' paused') + '">' +
+      '<div class="mp-top">' + art +
+      '<div class="mp-info">' + badge +
+      '<div class="mp-track">' + esc(m.track) + '</div>' +
+      (sub ? '<div class="mp-sub">' + esc(sub) + '</div>' : '') +
+      '</div>' + ctrls + '</div>' + prog + '</div>';
+  }
+
   function renderMac(d) {
     var s = d.system || {};
     var b = s.battery;
@@ -1599,6 +1640,8 @@
     h += '<div class="mmeter"><div class="mmhead"><span>Memory</span><b>' + (memPct != null ? memPct + '%' : '–') + '</b></div>' +
       '<div class="mmtrack"><div class="mmfill" style="width:' + (memPct != null ? memPct : 0) + '%;background:' + memCol + '"></div></div></div>';
     h += '</div>';
+
+    h += renderMediaPlayer(s.media);
 
     h += '<div class="mac-grid">';
     var aud = s.audio || null;

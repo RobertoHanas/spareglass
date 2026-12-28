@@ -62,6 +62,8 @@ const MEDIA = (verb) => 'if application "Spotify" is running then\ntell applicat
 
 export const DEFAULT_ACTIONS = [
   { id: 'play-pause', label: 'Play / Pause', color: 'green', type: 'exec', cmd: 'osascript', args: ['-e', MEDIA('playpause')] },
+  { id: 'prev-track', label: 'Previous track', color: 'green', macroOnly: true, type: 'exec', cmd: 'osascript', args: ['-e', MEDIA('previous track')] },
+  { id: 'next-track', label: 'Next track', color: 'green', macroOnly: true, type: 'exec', cmd: 'osascript', args: ['-e', MEDIA('next track')] },
   { id: 'vol-down', label: 'Vol −', color: 'blue', type: 'exec', cmd: 'osascript',
     args: ['-e', 'set volume output volume ((output volume of (get volume settings)) - 10)'] },
   { id: 'vol-mute', label: 'Mute', color: 'amber', type: 'exec', cmd: 'osascript',

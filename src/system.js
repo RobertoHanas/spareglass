@@ -28,6 +28,77 @@ export function parseVolumeSettings(text) {
   };
 }
 
+const MEDIA_SCRIPT = [
+  'set d to ASCII character 9',
+  'if application "Spotify" is running then',
+  '  tell application "Spotify"',
+  '    set st to player state as string',
+  '    if st is "stopped" then return "Spotify" & d & st',
+  '    set tName to name of current track',
+  '    set tArtist to artist of current track',
+  '    set tAlbum to album of current track',
+  '    set tArt to ""',
+  '    try',
+  '      set tArt to artwork url of current track',
+  '    end try',
+  '    set tDur to duration of current track',
+  '    set tPos to player position',
+  '    set tVol to sound volume',
+  '    return "Spotify" & d & st & d & tName & d & tArtist & d & tAlbum & d & tArt & d & tDur & d & tPos & d & tVol',
+  '  end tell',
+  'else if application "Music" is running then',
+  '  tell application "Music"',
+  '    set st to player state as string',
+  '    if st is "stopped" then return "Music" & d & st',
+  '    set tName to name of current track',
+  '    set tArtist to artist of current track',
+  '    set tAlbum to album of current track',
+  '    set tDur to duration of current track',
+  '    set tPos to player position',
+  '    set tVol to sound volume',
+  '    return "Music" & d & st & d & tName & d & tArtist & d & tAlbum & d & "" & d & tDur & d & tPos & d & tVol',
+  '  end tell',
+  'end if',
+  'return ""',
+].join('\n');
+
+export function parseMediaOutput(text, now = Date.now()) {
+  const line = String(text || '').trim();
+  if (!line) return null;
+  const parts = line.split('\t');
+  const app = (parts[0] || '').trim();
+  const rawState = (parts[1] || '').trim().toLowerCase();
+  if (!app || !rawState) return null;
+  const state = rawState === 'playing' ? 'playing' : (rawState === 'paused' ? 'paused' : 'stopped');
+  const track = (parts[2] || '').trim();
+  const artist = (parts[3] || '').trim();
+  const album = (parts[4] || '').trim();
+  const rawArt = (parts[5] || '').trim();
+  const artworkUrl = /^https?:\/\//i.test(rawArt) ? rawArt : '';
+  const rawDur = Number(parts[6]);
+  // Spotify reports duration in milliseconds; Music reports seconds.
+  const durationSec = Number.isFinite(rawDur) && rawDur > 0
+    ? Math.round(app === 'Spotify' && rawDur > 10000 ? rawDur / 1000 : rawDur)
+    : 0;
+  const rawPos = Number(parts[7]);
+  const positionSec = Number.isFinite(rawPos) && rawPos >= 0 ? Math.round(rawPos) : 0;
+  const rawVol = Number(parts[8]);
+  const volume = Number.isFinite(rawVol) ? Math.max(0, Math.min(100, Math.round(rawVol))) : null;
+  return {
+    app,
+    state,
+    playing: state === 'playing',
+    track,
+    artist,
+    album,
+    artworkUrl,
+    durationSec,
+    positionSec,
+    volume,
+    sampledAt: now,
+  };
+}
+
 export async function listInstalledApps(platform = process.platform) {
   if (platform !== 'darwin') return [];
   const dirs = ['/Applications', '/Applications/Utilities', '/System/Applications'];
@@ -50,6 +121,7 @@ export async function collectSystem({ run, platform = process.platform, plat = n
   try { battery = await p.battery(); } catch { /* no battery, or no tool to read it */ }
   let audio = null;
   let caffeine = false;
+  let media = null;
   if (p.family === 'darwin') {
     try {
       const { stdout } = await exec('osascript', ['-e', 'get volume settings'], { timeout: 2500 });
@@ -59,6 +131,10 @@ export async function collectSystem({ run, platform = process.platform, plat = n
       await exec('pgrep', ['-x', 'caffeinate'], { timeout: 1500 });
       caffeine = true;
     } catch { caffeine = false; }
+    try {
+      const { stdout } = await exec('osascript', ['-e', MEDIA_SCRIPT], { timeout: 2000 });
+      media = parseMediaOutput(stdout);
+    } catch { /* Spotify / Music not running or osascript unavailable */ }
   }
   const total = os.totalmem();
   return {
@@ -68,6 +144,7 @@ export async function collectSystem({ run, platform = process.platform, plat = n
     battery,
     audio,
     caffeine,
+    media,
     // Windows has no load average; null shows a dash instead of a fake 0.0.
     load: p.family === 'win32' ? null : os.loadavg()[0],
     cpus: os.cpus().length,
