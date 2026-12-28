@@ -1412,6 +1412,7 @@
     if (state.macroPage >= pages.length) state.macroPage = 0;
     var cur = pages[state.macroPage];
     var isAppsPage = cur && /^apps$/i.test(cur.name || '');
+    var isMediaPage = cur && /^media$/i.test(cur.name || '');
     var h = '<div class="card macro"><div class="tabs">';
     pages.forEach(function (p, i) {
       h += '<button class="tab' + (i === state.macroPage ? ' on' : '') + '" data-macro-page="' + i + '">' + esc(p.name) + '</button>';
@@ -1419,7 +1420,11 @@
     if (isAppsPage && isMac && isAdmin()) {
       h += '<button class="tab tab-add" data-open-apps="1" title="Customize pinned Mac apps">+ Apps</button>';
     }
-    h += '</div><div class="pad">';
+    h += '</div>';
+    if (isMediaPage) {
+      return h + renderMediaDeck(state.data && state.data.system, isMac) + '</div>';
+    }
+    h += '<div class="pad">';
     if (isAppsPage && pinned && pinned.length) {
       pinned.forEach(function (appName) {
         var g = appGlyph(appName);
@@ -1694,6 +1699,58 @@
     var n = Math.max(0, Math.floor(Number(sec) || 0));
     var m = Math.floor(n / 60), s = n % 60;
     return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function renderMediaDeck(sys, isMac) {
+    var m = sys && sys.media;
+    var aud = sys && sys.audio;
+    var hasTrack = !!(m && m.track);
+    var isSpotify = !hasTrack || m.app === 'Spotify';
+    var playing = !!(hasTrack && m.playing);
+    var elapsed = hasTrack ? (m.positionSec || 0) : 0;
+    if (playing && m.sampledAt) elapsed = Math.min(m.durationSec || 99999, elapsed + Math.max(0, Math.floor((Date.now() - m.sampledAt) / 1000)));
+    var pct = hasTrack && m.durationSec > 0 ? Math.min(100, Math.round((elapsed / m.durationSec) * 100)) : 0;
+    var art = (hasTrack && m.artworkUrl)
+      ? '<img class="md-art" src="' + esc(m.artworkUrl) + '" alt="" referrerpolicy="no-referrer" />'
+      : '<div class="md-art md-art-fb' + (playing ? ' spin' : '') + '">' + (isSpotify ? '♫' : '♪') + '</div>';
+    var badge = hasTrack
+      ? '<span class="mp-badge' + (playing ? ' live' : '') + (isSpotify ? ' sp' : '') + '"><span class="mp-dot"></span>' + esc(m.app) + (playing ? ' · Playing' : ' · Paused') + '</span>'
+      : '<span class="mp-badge sp"><span class="mp-dot"></span>Spotify · Ready</span>';
+    var title = hasTrack ? esc(m.track) : 'Nothing playing';
+    var sub = hasTrack
+      ? esc([m.artist, m.album].filter(Boolean).join(' · '))
+      : 'Start a track in Spotify or Apple Music on your Mac';
+    var openBtn = (!hasTrack && isMac && canAct())
+      ? '<button class="md-open" data-open-app="Spotify">Open Spotify</button>'
+      : '';
+    var prog = hasTrack && m.durationSec > 0
+      ? '<div class="mp-prog"><span class="mp-t">' + fmtClock(elapsed) + '</span>' +
+        '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
+        '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
+      : '<div class="mp-prog"><span class="mp-t">0:00</span><div class="mp-bar"><div class="mp-fill" style="width:0%"></div></div><span class="mp-t">–:––</span></div>';
+    var volPct = aud && aud.outputVolume != null ? Math.max(0, Math.min(100, aud.outputVolume)) : 0;
+    var muted = !!(aud && aud.outputMuted);
+    var transport = canAct()
+      ? '<div class="md-transport">' +
+        '<button class="md-tbtn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
+        '<button class="md-tbtn md-play' + (playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (playing ? 'Pause' : 'Play') + '">' +
+        ctrlSvg(playing ? 'pause' : 'play') + '</button>' +
+        '<button class="md-tbtn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
+        '</div>'
+      : '';
+    var volRow = canAct()
+      ? '<div class="md-vol">' +
+        '<button class="md-vbtn' + (muted ? ' muted' : '') + '" data-action="vol-mute" title="Mute">' + ctrlSvg('vol-mute') + '</button>' +
+        '<button class="md-vbtn" data-action="vol-down" title="Volume down">' + ctrlSvg('vol-down') + '</button>' +
+        '<div class="md-vtrack"><div class="md-vfill' + (muted ? ' muted' : '') + '" style="width:' + (muted ? 0 : volPct) + '%"></div>' +
+        '<span class="md-vlbl">' + (muted ? 'Muted' : ('Vol ' + volPct + '%')) + '</span></div>' +
+        '<button class="md-vbtn" data-action="vol-up" title="Volume up">' + ctrlSvg('vol-up') + '</button>' +
+        '</div>'
+      : '';
+    return '<div class="md-deck' + (isSpotify ? ' sp' : '') + (playing ? ' playing' : '') + '">' +
+      '<div class="md-hero">' + art + '<div class="md-meta">' + badge +
+      '<div class="md-title">' + title + '</div><div class="md-sub">' + sub + '</div>' + openBtn +
+      '</div></div>' + prog + transport + volRow + '</div>';
   }
 
   function renderMediaPlayer(m) {
