@@ -82,6 +82,13 @@ Spareglass is the **only zero-dependency, local-only, old-device-native (2018 An
 
 ---
 
+### Phase 9 — Evolution Layer (Templates, Forecast & Auto Rules) · `Done`
+- [x] **Role Templates & Template-Scoped QR Pairing** — Five one-tap templates (`AI Coder`, `Indie Founder`, `Desk Control`, `Wall TV`, `Minimal`) with non-destructive merge apply, opt-in ticker suggestions, and QR pairing where the template scope acts as a hard ceiling (`Wall TV` / `Minimal` stay `view`-only).
+- [x] **Visual Editor Live Preview & Server Validation** — Faithful pad preview with reorder, duplicate, test-run, icon/color/scope per button, plus strict server-side sanitization (`validateMacroPages`, `validateTickers`).
+- [x] **Quota Burn-Rate Forecast** — Pace-based burn/h, projected spend at reset, time-to-cap ETA, and `ok`/`watch`/`critical`/`exceeded` status on the Limits card (`5h` and `7d` windows).
+- [x] **Auto Page Rules & Per-Screen Profiles** — Priority-ordered page switching (approval waiting, failing PR, critical quota, focus/meeting, revenue move, idle return) with quiet-hours suppression, per-screen toggle, and `evolution.screens` profiles.
+- [x] **Per-Action Scopes & Module Privacy Manifest** — Host-enforced minimum scope per action (`evolution.actionScopes` + audit-logged denials) and `sendsOutsideMac` manifest checks for community modules (`src/evolution.js`, `docs/evolution.md`).
+
 ## Non-goals
 - **Custom hardware / ESP32 / firmware / Bluetooth pairing** — Spareglass is for screens you already own.
 - **Stack rewrites (Go, Flutter, React/Webpack bundlers)** — Stays zero-dependency Node + ES2017 web UI.

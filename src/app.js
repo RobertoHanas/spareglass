@@ -26,6 +26,11 @@ import { JsonStore, DEFAULT_SETTINGS, validateSettings } from './store.js';
 import { TickerService } from './tickers.js';
 import { McpStdioClient, IkunaSource } from './ikuna.js';
 import { IntegrationService } from './integrations.js';
+import {
+  ROLE_TEMPLATES, templateById, applyTemplate, validateMacroPages, validateTickers,
+  editorPreviewModel, authorizeAction, actionScopeFor, normalizeEvolutionConfig,
+  normalizeScreenProfile, demoEvolution, evolutionSnapshot,
+} from './evolution.js';
 
 const execFileP = promisify(execFile);
 
@@ -253,7 +258,7 @@ export function createApp(config, deps = {}) {
   const buildMacroView = () => macroPages.map((p) => ({
     name: p.name,
     buttons: p.buttons.map((b) => {
-      const out = { id: b.id, label: b.label || b.id, icon: b.icon || '', color: b.color || '' };
+      const out = { id: b.id, label: b.label || b.id, icon: b.icon || '', color: b.color || '', scope: actionScopeFor(b, config.evolution || {}) };
       const note = actionNote(b, plat);
       if (note) out.unsupported = note;
       return out;
@@ -261,6 +266,12 @@ export function createApp(config, deps = {}) {
   }));
   let actions = deps.actions || buildActions();
   let macro = buildMacroView();
+  // Per-action scopes: a screen sends only an id; the host resolves the
+  // definition and checks the screen scope against the action minimum.
+  const actionDefs = () => new Map(
+    (config.actions || []).concat(...macroPages.map((p) => p.buttons))
+      .filter((d) => d && d.id).map((d) => [String(d.id), d]));
+  const evolutionCfg = () => normalizeEvolutionConfig(config.evolution || {});
 
   async function patchConfigFile(mutator) {
     const cfgPath = path.join(config.root, 'config.json');
@@ -405,6 +416,14 @@ export function createApp(config, deps = {}) {
       mesh: mesh.state,
       alerts: events.alerts.slice(0, 10),
       settings: settings(),
+      evolution: evolutionSnapshot({
+        config, tokens: state.tokens, limits: config.usageLimits, auth,
+        snapshot: {
+          agents: agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() },
+          integrations: integrations.state, tickers: tickers.results,
+          focus: ikuna ? focusState : null,
+        },
+      }),
     };
   }
 
@@ -525,6 +544,15 @@ export function createApp(config, deps = {}) {
       return { ok: true };
     }],
     ['POST', /^\/api\/action\/([\w.-]+)$/, 'act', async (req, res, m, auth) => {
+      const def = actionDefs().get(m[1]);
+      if (!def && (!actions.has || !actions.has(m[1]))) {
+        throw Object.assign(new Error('unknown action'), { status: 404 });
+      }
+      const verdict = authorizeAction(def, auth.scope, config.evolution || {});
+      if (!verdict.ok) {
+        pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.denied', detail: `${m[1]} needs ${verdict.required}` });
+        throw Object.assign(new Error(`This action needs ${verdict.required} scope`), { status: 403 });
+      }
       const r = await actions.run(m[1]);
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.run', detail: m[1] });
       log('action', m[1]);
@@ -560,17 +588,29 @@ export function createApp(config, deps = {}) {
     }],
     ['GET', /^\/api\/screens$/, 'admin', async () => ({ screens: pairing.listScreens(), audit: pairing.auditLog(30) })],
     ['POST', /^\/api\/screens\/pair$/, 'admin', async (req) => {
-      const created = pairing.createPairingCode(await readJson(req));
+      const b = await readJson(req);
+      const tpl = b && b.templateId ? templateById(b.templateId) : null;
+      if (b && b.templateId && !tpl) throw Object.assign(new Error(`unknown template: ${b.templateId}`), { status: 400 });
+      // Template scope is a ceiling: a Wall TV QR can never mint an act screen.
+      const scope = tpl ? tpl.scope : (b && b.scope);
+      const created = pairing.createPairingCode({ ...(b || {}), scope, name: (b && b.name) || (tpl && tpl.name) });
       const port = (server.address() && server.address().port) || config.port;
       const primary = lanUrlEntries(port, '', plat.id)[0];
       const baseHost = primary ? primary.url.replace(/\/\?t=.*$/, '') : `http://127.0.0.1:${port}`;
-      const pairUrl = `${baseHost}/?pair=${encodeURIComponent(created.code)}`;
-      return { ...created, pairUrl, qrSvg: qrSvg(pairUrl, { size: 176 }) };
+      const q = new URLSearchParams({ pair: created.code });
+      const pages = tpl ? tpl.pages.join(',') : (b && typeof b.pages === 'string' && /^[\w,-]{1,120}$/.test(b.pages) ? b.pages : '');
+      const mode = tpl ? tpl.mode : (b && b.mode === 'tv' ? 'tv' : '');
+      if (pages) q.set('pages', pages);
+      if (mode) q.set('mode', mode);
+      const pairUrl = `${baseHost}/?${q.toString()}`;
+      return { ...created, template: tpl ? tpl.id : null, pages: pages || null, mode: mode || null, pairUrl, qrSvg: qrSvg(pairUrl, { size: 176 }) };
     }],
     ['POST', /^\/api\/screens\/([^/]+)\/revoke$/, 'admin', async (req, res, m, auth) => pairing.revokeScreen(decodeURIComponent(m[1]), auth)],
     ['GET', /^\/api\/setup\/status$/, 'admin', async () => ({
       env: await readEnvStatus(config.root, config.env || process.env),
       presets: SETUP_PRESETS,
+      templates: ROLE_TEMPLATES,
+      evolution: evolutionCfg(),
     })],
     ['POST', /^\/api\/setup\/env$/, 'admin', async (req, res, m, auth) => {
       const b = await readJson(req);
@@ -593,10 +633,63 @@ export function createApp(config, deps = {}) {
     ['GET', /^\/api\/config\/editors$/, 'admin', async () => ({
       macroPages: macroPages.map((p) => ({ name: p.name, buttons: p.buttons })),
       tickers: Array.isArray(config.tickers) ? config.tickers : [],
+      templates: ROLE_TEMPLATES,
+      evolution: evolutionCfg(),
+      preview: editorPreviewModel(macroPages, config.tickers || [], config.evolution || {}),
     })],
+    ['GET', /^\/api\/evolution$/, 'view', async (req, res, m, auth) => evolutionSnapshot({
+      config, tokens: state.tokens, limits: config.usageLimits, auth,
+      snapshot: { agents: agents.payload ? agents.payload(state.tokens) : { sessions: agents.list(), counts: agents.counts() }, integrations: integrations.state, tickers: tickers.results, focus: ikuna ? focusState : null },
+    })],
+    ['GET', /^\/api\/evolution\/templates$/, 'view', async () => ({ templates: ROLE_TEMPLATES })],
+    ['GET', /^\/api\/evolution\/demo$/, 'view', async () => demoEvolution()],
+    ['POST', /^\/api\/evolution\/template$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const applied = applyTemplate(b && b.templateId, {
+        macroPages, tickers: config.tickers || [], evolution: config.evolution || {},
+      }, { mode: b && b.mode === 'replace' ? 'replace' : 'merge', addTickers: !!(b && b.addTickers) });
+      if (!applied.ok) throw Object.assign(new Error(applied.error), { status: 400 });
+      await patchConfigFile((raw) => {
+        raw.macro = { pages: applied.macroPages };
+        raw.tickers = applied.tickers;
+        raw.evolution = applied.evolution;
+      });
+      config.macro = { pages: applied.macroPages };
+      config.tickers = applied.tickers;
+      config.evolution = applied.evolution;
+      macroPages = applied.macroPages;
+      if (!deps.actions) actions = buildActions();
+      macro = buildMacroView();
+      tickers.defs = applied.tickers;
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'evolution.template', detail: applied.template.id });
+      events.send('refreshed', { generatedAt: Date.now() });
+      return { ok: true, ...applied, macro };
+    }],
+    ['POST', /^\/api\/evolution\/rules$/, 'admin', async (req, res, m, auth) => {
+      const b = await readJson(req);
+      const next = normalizeEvolutionConfig({ ...(config.evolution || {}), ...(b || {}) });
+      await patchConfigFile((raw) => { raw.evolution = next; });
+      config.evolution = next;
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'evolution.rules', detail: next.autoRules.join(',') });
+      events.send('refreshed', { generatedAt: Date.now() });
+      return { ok: true, evolution: next };
+    }],
+    ['POST', /^\/api\/screens\/([^/]+)\/profile$/, 'admin', async (req, res, m, auth) => {
+      const id = decodeURIComponent(m[1]);
+      const profile = normalizeScreenProfile(await readJson(req));
+      const next = evolutionCfg();
+      next.screens[id] = profile;
+      await patchConfigFile((raw) => { raw.evolution = next; });
+      config.evolution = next;
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'screen.profile', detail: `${id} ${profile.template || profile.role}` });
+      events.send('refreshed', { generatedAt: Date.now() });
+      return { ok: true, screenId: id, profile };
+    }],
     ['POST', /^\/api\/config\/macro$/, 'admin', async (req, res, m, auth) => {
       const b = await readJson(req);
-      const pages = normalizeMacro({ pages: Array.isArray(b && b.pages) ? b.pages : [] });
+      const checked = validateMacroPages(Array.isArray(b && b.pages) ? b.pages : []);
+      if (!checked.ok) throw Object.assign(new Error(checked.errors.join('; ')), { status: 400 });
+      const pages = normalizeMacro({ pages: checked.pages });
       await patchConfigFile((raw) => { raw.macro = { pages }; });
       config.macro = { pages };
       macroPages = pages;
@@ -608,7 +701,9 @@ export function createApp(config, deps = {}) {
     }],
     ['POST', /^\/api\/config\/tickers$/, 'admin', async (req, res, m, auth) => {
       const b = await readJson(req);
-      const list = Array.isArray(b && b.tickers) ? b.tickers.slice(0, 20) : [];
+      const checked = validateTickers(Array.isArray(b && b.tickers) ? b.tickers.slice(0, 20) : []);
+      if (!checked.ok) throw Object.assign(new Error(checked.errors.join('; ')), { status: 400 });
+      const list = checked.tickers;
       await patchConfigFile((raw) => { raw.tickers = list; });
       config.tickers = list;
       tickers.defs = list;

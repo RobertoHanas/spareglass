@@ -4,6 +4,7 @@
   "section": "now",
   "description": "Local weather & daily range via Open-Meteo (zero API key)",
   "env": [],
+  "sendsOutsideMac": ["api.open-meteo.com"],
   "refreshSeconds": 900,
   "version": "1.0.0"
 }

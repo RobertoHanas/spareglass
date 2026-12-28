@@ -4,6 +4,7 @@
   "section": "ship",
   "description": "Assigned Linear issues in progress and todo",
   "env": ["LINEAR_API_KEY"],
+  "sendsOutsideMac": ["api.linear.app"],
   "refreshSeconds": 300,
   "version": "1.0.0"
 }
