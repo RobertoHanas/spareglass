@@ -10,7 +10,8 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
+    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business'] },
+    { id: 'focus', name: 'Focus', keys: ['focus'] },
     { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
