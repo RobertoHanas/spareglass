@@ -10,8 +10,7 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business'] },
-    { id: 'focus', name: 'Focus', keys: ['focus'] },
+    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
     { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
@@ -772,8 +771,9 @@
   }
   function quotaDial(pct, color, paceFrac, title, sub, statusTxt, statusCls) {
     var r = 38, C = 2 * Math.PI * r;
-    var clamped = Math.max(0, Math.min(100, pct));
-    var dash = (clamped / 100) * C;
+    var actual = Math.max(0, Math.round(pct));
+    var arc = Math.min(100, actual);
+    var dash = (arc / 100) * C;
     var tick = '';
     if (paceFrac != null && paceFrac > 0.02 && paceFrac < 0.99) {
       var ang = (paceFrac * 360) - 90;
@@ -782,12 +782,13 @@
       var x2 = 50 + Math.cos(rad) * (r + 6), y2 = 50 + Math.sin(rad) * (r + 6);
       tick = '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#e6edf3" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>';
     }
+    var pctCls = actual >= 1000 ? 'qdial-pct sm' : (actual >= 100 ? 'qdial-pct md' : 'qdial-pct');
     return '<div class="qdial">' +
       '<svg class="qdial-svg" viewBox="0 0 100 100">' +
       '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="7"/>' +
-      (clamped > 0 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"/>' : '') +
+      (arc > 0 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"/>' : '') +
       tick +
-      '<text x="50" y="55" text-anchor="middle" class="qdial-pct">' + clamped + '<tspan class="qdial-sym">%</tspan></text>' +
+      '<text x="50" y="55" text-anchor="middle" class="' + pctCls + '">' + actual + '<tspan class="qdial-sym">%</tspan></text>' +
       '</svg>' +
       '<div class="qdial-t">' + esc(title) + '</div>' +
       '<div class="qdial-sub">' + esc(sub) + '</div>' +
@@ -795,8 +796,9 @@
       '</div>';
   }
   function dialStatus(win, pct) {
+    if (pct > 100) return { text: '+' + (pct - 100) + '% over base cap', cls: 'warn' };
     if (!win) return { text: pct < 50 ? 'Plenty left' : 'On pace', cls: pct < 50 ? 'good' : 'muted' };
-    if (win.status === 'exceeded') return { text: 'Cap reached', cls: 'bad' };
+    if (win.status === 'exceeded') return { text: 'At base cap', cls: 'bad' };
     if (win.status === 'critical') return { text: win.etaToCapHours != null ? ('At this pace: full in ~' + win.etaToCapHours + 'h') : 'Near cap', cls: 'bad' };
     if (win.status === 'watch') return { text: win.etaToCapHours != null ? ('Full in ~' + win.etaToCapHours + 'h') : 'Watch pace', cls: 'warn' };
     return { text: pct < 50 ? 'Plenty left' : 'On pace', cls: pct < 50 ? 'good' : 'muted' };
@@ -815,10 +817,11 @@
       var info = SOURCE_INFO[k];
       var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
       var cap = cfg[k] || defaults[k];
-      var c5 = Number(cap && cap.h5) || defaults[k].h5;
-      var c7 = Number(cap && cap.d7) || defaults[k].d7;
-      var p5 = Math.min(100, Math.round(((d5.cost || 0) / c5) * 100));
-      var p7 = Math.min(100, Math.round(((w.cost || 0) / c7) * 100));
+      var mult = Math.max(0.1, Number(cap && cap.multiplier) || 1);
+      var c5 = (Number(cap && cap.h5) || defaults[k].h5) * mult;
+      var c7 = (Number(cap && cap.d7) || defaults[k].d7) * mult;
+      var p5 = Math.round(((d5.cost || 0) / c5) * 100);
+      var p7 = Math.round(((w.cost || 0) / c7) * 100);
       var f = fc[k] || {};
       var baseCol = dialColors[k] || info.color;
       var col5 = p5 >= 95 ? 'var(--bad)' : (p5 >= 80 ? '#ff9f43' : baseCol);
@@ -1726,27 +1729,27 @@
       : '';
     var prog = hasTrack && m.durationSec > 0
       ? '<div class="mp-prog"><span class="mp-t">' + fmtClock(elapsed) + '</span>' +
-        '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
-        '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
+      '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
+      '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
       : '<div class="mp-prog"><span class="mp-t">0:00</span><div class="mp-bar"><div class="mp-fill" style="width:0%"></div></div><span class="mp-t">–:––</span></div>';
     var volPct = aud && aud.outputVolume != null ? Math.max(0, Math.min(100, aud.outputVolume)) : 0;
     var muted = !!(aud && aud.outputMuted);
     var transport = canAct()
       ? '<div class="md-transport">' +
-        '<button class="md-tbtn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
-        '<button class="md-tbtn md-play' + (playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (playing ? 'Pause' : 'Play') + '">' +
-        ctrlSvg(playing ? 'pause' : 'play') + '</button>' +
-        '<button class="md-tbtn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
-        '</div>'
+      '<button class="md-tbtn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
+      '<button class="md-tbtn md-play' + (playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (playing ? 'Pause' : 'Play') + '">' +
+      ctrlSvg(playing ? 'pause' : 'play') + '</button>' +
+      '<button class="md-tbtn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
+      '</div>'
       : '';
     var volRow = canAct()
       ? '<div class="md-vol">' +
-        '<button class="md-vbtn' + (muted ? ' muted' : '') + '" data-action="vol-mute" title="Mute">' + ctrlSvg('vol-mute') + '</button>' +
-        '<button class="md-vbtn" data-action="vol-down" title="Volume down">' + ctrlSvg('vol-down') + '</button>' +
-        '<div class="md-vtrack"><div class="md-vfill' + (muted ? ' muted' : '') + '" style="width:' + (muted ? 0 : volPct) + '%"></div>' +
-        '<span class="md-vlbl">' + (muted ? 'Muted' : ('Vol ' + volPct + '%')) + '</span></div>' +
-        '<button class="md-vbtn" data-action="vol-up" title="Volume up">' + ctrlSvg('vol-up') + '</button>' +
-        '</div>'
+      '<button class="md-vbtn' + (muted ? ' muted' : '') + '" data-action="vol-mute" title="Mute">' + ctrlSvg('vol-mute') + '</button>' +
+      '<button class="md-vbtn" data-action="vol-down" title="Volume down">' + ctrlSvg('vol-down') + '</button>' +
+      '<div class="md-vtrack"><div class="md-vfill' + (muted ? ' muted' : '') + '" style="width:' + (muted ? 0 : volPct) + '%"></div>' +
+      '<span class="md-vlbl">' + (muted ? 'Muted' : ('Vol ' + volPct + '%')) + '</span></div>' +
+      '<button class="md-vbtn" data-action="vol-up" title="Volume up">' + ctrlSvg('vol-up') + '</button>' +
+      '</div>'
       : '';
     return '<div class="md-deck' + (isSpotify ? ' sp' : '') + (playing ? ' playing' : '') + '">' +
       '<div class="md-hero">' + art + '<div class="md-meta">' + badge +
@@ -1768,16 +1771,16 @@
       '<span class="mp-dot"></span>' + esc(m.app) + (m.playing ? ' · Playing' : ' · Paused') + '</span>';
     var ctrls = canAct()
       ? '<div class="mp-ctrls">' +
-        '<button class="mp-btn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
-        '<button class="mp-btn mp-play' + (m.playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (m.playing ? 'Pause' : 'Play') + '">' +
-        ctrlSvg(m.playing ? 'pause' : 'play') + '</button>' +
-        '<button class="mp-btn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
-        '</div>'
+      '<button class="mp-btn" data-action="prev-track" title="Previous track">' + ctrlSvg('m-prev') + '</button>' +
+      '<button class="mp-btn mp-play' + (m.playing ? ' on' : '') + (isSpotify ? ' sp' : '') + '" data-action="play-pause" title="' + (m.playing ? 'Pause' : 'Play') + '">' +
+      ctrlSvg(m.playing ? 'pause' : 'play') + '</button>' +
+      '<button class="mp-btn" data-action="next-track" title="Next track">' + ctrlSvg('m-next') + '</button>' +
+      '</div>'
       : '';
     var prog = m.durationSec > 0
       ? '<div class="mp-prog"><span class="mp-t">' + fmtClock(elapsed) + '</span>' +
-        '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
-        '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
+      '<div class="mp-bar"><div class="mp-fill" style="width:' + pct + '%"></div></div>' +
+      '<span class="mp-t">' + fmtClock(m.durationSec) + '</span></div>'
       : '';
     return '<div class="mp-card' + (isSpotify ? ' sp' : '') + (m.playing ? ' playing' : ' paused') + '">' +
       '<div class="mp-top">' + art +
@@ -1950,8 +1953,8 @@
     // One jump per rule change, never while a sheet is open or after a touch.
     var auto = d.evolution && d.evolution.autoRule;
     if (auto && prefs.autoPage && !state.sheet && Date.now() > state.pausedUntil
-        && state.lastAutoRule !== auto.rule + ':' + auto.page
-        && state.pageIds.indexOf(auto.page) >= 0) {
+      && state.lastAutoRule !== auto.rule + ':' + auto.page
+      && state.pageIds.indexOf(auto.page) >= 0) {
       state.lastAutoRule = auto.rule + ':' + auto.page;
       var autoIdx = state.pageIds.indexOf(auto.page);
       if (autoIdx >= 0 && mode !== 'tv') state.page = autoIdx;
