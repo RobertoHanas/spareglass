@@ -111,3 +111,28 @@ test('IkunaSource keeps the last good data and reports errors', async () => {
   assert.equal(r.error, 'Ikuna is closed');
   assert.ok(r.focus, 'previous focus data kept');
 });
+
+test('computeFocus aggregates byCategory, topApps, deepPct, blockCount, and distractionSec', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const f = computeFocus({
+    now,
+    sessions: {
+      workSessions: [
+        { startedAt: '2026-12-28T09:00:00Z', endedAt: '2026-12-28T10:30:00Z', category: 'development', primaryApplication: 'Antigravity', activeSeconds: 5400 },
+        { startedAt: '2026-12-28T10:35:00Z', endedAt: '2026-12-28T11:05:00Z', category: 'communication', primaryApplication: 'Slack', activeSeconds: 1800 },
+        { startedAt: '2026-12-28T11:10:00Z', endedAt: '2026-12-28T11:25:00Z', category: 'social', primaryApplication: 'Chrome', activeSeconds: 900 },
+      ],
+      focusBlocks: [
+        { startedAt: '2026-12-28T09:00:00Z', endedAt: '2026-12-28T10:30:00Z', category: 'development', primaryApplication: 'Antigravity', activeSeconds: 5400 },
+      ],
+    },
+    recent: { summary: { focusScore: 84, averageAttentionSpanSeconds: 1200 } },
+  });
+  assert.equal(f.blockCount, 1);
+  assert.equal(f.distractionSec, 900);
+  assert.equal(f.deepPct, 67);
+  assert.equal(f.byCategory[0].category, 'development');
+  assert.equal(f.byCategory[0].seconds, 5400);
+  assert.equal(f.topApps[0].app, 'Antigravity');
+  assert.equal(f.topApps.length, 3);
+});

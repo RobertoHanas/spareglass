@@ -769,21 +769,47 @@
     if (m < 60) return m + 'm';
     return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
-  function forecastLine(k) {
-    var f = state.data && state.data.evolution && state.data.evolution.forecast
-      && state.data.evolution.forecast.sources && state.data.evolution.forecast.sources[k];
-    if (!f || !f.h5 || !f.h5.burnPerHour) return '';
-    var eta = f.h5.etaToCapHours == null ? '' : ' · cap in ~' + f.h5.etaToCapHours + 'h at this pace';
-    return '<div class="lim-sub forecast ' + esc(f.status) + '">burn ' + money(f.h5.burnPerHour, 'USD') + '/h · projected ' +
-      money(f.h5.projectedAtReset, 'USD') + ' by reset' + eta + '</div>';
+  function quotaDial(pct, color, paceFrac, title, sub, statusTxt, statusCls) {
+    var r = 38, C = 2 * Math.PI * r;
+    var clamped = Math.max(0, Math.min(100, pct));
+    var dash = (clamped / 100) * C;
+    var tick = '';
+    if (paceFrac != null && paceFrac > 0.02 && paceFrac < 0.99) {
+      var ang = (paceFrac * 360) - 90;
+      var rad = ang * Math.PI / 180;
+      var x1 = 50 + Math.cos(rad) * (r - 6), y1 = 50 + Math.sin(rad) * (r - 6);
+      var x2 = 50 + Math.cos(rad) * (r + 6), y2 = 50 + Math.sin(rad) * (r + 6);
+      tick = '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#e6edf3" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>';
+    }
+    return '<div class="qdial">' +
+      '<svg class="qdial-svg" viewBox="0 0 100 100">' +
+      '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="7"/>' +
+      (clamped > 0 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"/>' : '') +
+      tick +
+      '<text x="50" y="55" text-anchor="middle" class="qdial-pct">' + clamped + '<tspan class="qdial-sym">%</tspan></text>' +
+      '</svg>' +
+      '<div class="qdial-t">' + esc(title) + '</div>' +
+      '<div class="qdial-sub">' + esc(sub) + '</div>' +
+      (statusTxt ? '<div class="qdial-st ' + esc(statusCls || 'ok') + '">' + esc(statusTxt) + '</div>' : '') +
+      '</div>';
+  }
+  function dialStatus(win, pct) {
+    if (!win) return { text: pct < 50 ? 'Plenty left' : 'On pace', cls: pct < 50 ? 'good' : 'muted' };
+    if (win.status === 'exceeded') return { text: 'Cap reached', cls: 'bad' };
+    if (win.status === 'critical') return { text: win.etaToCapHours != null ? ('At this pace: full in ~' + win.etaToCapHours + 'h') : 'Near cap', cls: 'bad' };
+    if (win.status === 'watch') return { text: win.etaToCapHours != null ? ('Full in ~' + win.etaToCapHours + 'h') : 'Watch pace', cls: 'warn' };
+    return { text: pct < 50 ? 'Plenty left' : 'On pace', cls: pct < 50 ? 'good' : 'muted' };
   }
   function renderLimits(t, limits) {
-    if (!t) return '<div class="card"><div class="label">Usage limits</div><div class="muted">No local agent logs yet.</div></div>';
+    if (!t) return '<div class="card"><div class="label">AI Quotas</div><div class="muted">No local agent logs yet.</div></div>';
     var b5 = t.bySource5h || {}, bw = t.bySourceWeek || {};
+    var fc = (state.data && state.data.evolution && state.data.evolution.forecast && state.data.evolution.forecast.sources) || {};
     var defaults = { claude: { h5: 20, d7: 150 }, codex: { h5: 15, d7: 100 }, antigravity: { h5: 20, d7: 150 } };
     var cfg = limits || defaults;
-    var h = '<div class="card"><div class="label">Usage limits<span class="meta">5h &amp; 7d rolling · est.</span></div>';
-    h += '<div class="lim-list">';
+    var glyphs = { claude: '✳', codex: '◎', antigravity: '◈' };
+    var dialColors = { claude: '#ff7a45', codex: '#e6edf3', antigravity: '#7cc4ff' };
+    var h = '<div class="card"><div class="label">AI Quotas<span class="meta">5h &amp; 7d rolling · pace dials</span></div>';
+    h += '<div class="qprov-grid">';
     ['claude', 'codex', 'antigravity'].forEach(function (k) {
       var info = SOURCE_INFO[k];
       var d5 = b5[k] || { total: 0, cost: 0 }, w = bw[k] || { total: 0, cost: 0 };
@@ -792,21 +818,26 @@
       var c7 = Number(cap && cap.d7) || defaults[k].d7;
       var p5 = Math.min(100, Math.round(((d5.cost || 0) / c5) * 100));
       var p7 = Math.min(100, Math.round(((w.cost || 0) / c7) * 100));
-      var col5 = p5 >= 95 ? 'var(--bad)' : (p5 >= 80 ? '#ff9f43' : info.color);
-      var col7 = p7 >= 95 ? 'var(--bad)' : (p7 >= 80 ? '#ff9f43' : info.color);
-      var frees = d5.resetsAt && d5.resetsAt > Date.now() ? 'frees ' + inTime(d5.resetsAt) : 'quiet';
-      h += '<div class="lim-card">' +
-        '<div class="lim-head"><span style="color:' + info.color + '">' + info.name + '</span><span class="lim-reset">' + frees + '</span></div>' +
-        '<div class="lim-row"><span class="lim-lbl">5h</span>' +
-        '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(d5.total ? 3 : 0, p5) + '%;background:' + col5 + '"></div></div>' +
-        '<span class="lim-pct" style="color:' + col5 + '">' + p5 + '%</span></div>' +
-        '<div class="lim-sub">' + money(d5.cost, 'USD') + ' / ' + money(c5, 'USD') + ' · ' + fmt(d5.total) + ' tok</div>' +
-        '<div class="lim-row"><span class="lim-lbl">7d</span>' +
-        '<div class="lim-track"><div class="lim-fill" style="width:' + Math.max(w.total ? 3 : 0, p7) + '%;background:' + col7 + ';opacity:.75"></div></div>' +
-        '<span class="lim-pct">' + p7 + '%</span></div>' +
-        '<div class="lim-sub">' + money(w.cost, 'USD') + ' / ' + money(c7, 'USD') + ' · ' + fmt(w.total) + ' tok</div>' +
-        forecastLine(k) +
-        '</div>';
+      var f = fc[k] || {};
+      var baseCol = dialColors[k] || info.color;
+      var col5 = p5 >= 95 ? 'var(--bad)' : (p5 >= 80 ? '#ff9f43' : baseCol);
+      var col7 = p7 >= 95 ? 'var(--bad)' : (p7 >= 80 ? '#ff9f43' : baseCol);
+      var pace5 = null;
+      var sub5 = money(d5.cost, 'USD') + ' / ' + money(c5, 'USD');
+      if (d5.resetsAt && d5.resetsAt > Date.now()) {
+        pace5 = Math.max(0, Math.min(1, 1 - (d5.resetsAt - Date.now()) / (5 * 3600000)));
+        sub5 = hm(d5.resetsAt) + ' · in ' + inTime(d5.resetsAt);
+      }
+      var st5 = dialStatus(f.h5, p5);
+      var st7 = dialStatus(f.d7, p7);
+      var sub7 = money(w.cost, 'USD') + ' / ' + money(c7, 'USD');
+      h += '<div class="qprov-card">' +
+        '<div class="qprov-head"><span class="qprov-name"><span class="qprov-g" style="color:' + baseCol + '">' + (glyphs[k] || '●') + '</span>' + info.name + '</span>' +
+        '<span class="qprov-tok">' + fmt(w.total || 0) + ' tok · 7d</span></div>' +
+        '<div class="qdial-row">' +
+        quotaDial(p5, col5, pace5, '5-hour session', sub5, st5.text, st5.cls) +
+        quotaDial(p7, col7, null, 'Weekly', sub7, st7.text, st7.cls) +
+        '</div></div>';
     });
     h += '</div><div class="sh">API-equivalent estimates from local logs. Customize caps under <code>usageLimits</code> in <code>config.json</code>.</div></div>';
     return h;
@@ -898,6 +929,14 @@
     var m = map[risk];
     return m ? '<span class="risk-b r-' + m[1] + '">' + m[0] + '</span>' : '';
   }
+  function friendlyToolTitle(tool) {
+    var t = String(tool || '').toLowerCase();
+    if (t === 'bash' || t === 'run_command' || t === 'shell') return 'Run a command';
+    if (t === 'edit' || t === 'multiedit' || t === 'edit_file') return 'Edit a file';
+    if (t === 'write' || t === 'write_file') return 'Write a file';
+    if (t === 'read' || t === 'read_file') return 'Read a file';
+    return tool || 'Permission request';
+  }
   function renderPendingBar() {
     var el = $('pending-bar');
     if (!el) return;
@@ -907,12 +946,35 @@
     if (!waiting.length || !canApprove() || state.sheet) { el.hidden = true; return; }
     var s = waiting[0], p = s.pending;
     var k = esc(s.id) + '|' + esc(p.id);
-    el.innerHTML = '<div class="pbar-in"><div class="pbar-info"><b>' + esc(s.project) + '</b> ' +
-      renderRiskBadge(p.risk) + ' <span>' + esc(p.tool) + (p.detail ? ' · ' + esc(p.detail) : '') + '</span>' +
-      (waiting.length > 1 ? ' <em>(+' + (waiting.length - 1) + ' more)</em>' : '') + '</div>' +
-      '<div class="pbar-btns"><span class="pcount" data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span>' +
-      '<button class="btn small approve" data-decide="' + k + '|allow">Allow</button>' +
-      '<button class="btn small deny" data-decide="' + k + '|deny">Deny</button></div></div>';
+    var glyphs = { claude: '✳', codex: '◎', antigravity: '◈' };
+    var srcName = s.source === 'claude' ? 'Claude Code' : (SRC_LABEL[s.source] || s.source);
+    var h = '<div class="pbar-modal">';
+    h += '<div class="pbar-top"><span class="pbar-src"><span class="pbar-g">' + (glyphs[s.source] || '●') + '</span>' +
+      esc(srcName) + ' · <b>' + esc(s.project) + '</b></span>' + renderRiskBadge(p.risk) +
+      (waiting.length > 1 ? '<span class="pbar-more">+' + (waiting.length - 1) + ' more</span>' : '') + '</div>';
+    h += '<div class="pbar-title">' + esc(p.kind === 'question' ? 'Question from agent' : friendlyToolTitle(p.tool)) + '</div>';
+    if (p.detail) h += '<pre class="pbar-code">' + esc(p.detail) + '</pre>';
+    if (p.kind === 'question') {
+      if (p.options && p.options.length) {
+        h += '<div class="qopts">';
+        p.options.forEach(function (opt) {
+          h += '<button class="btn small qopt" data-answer-option="' + k + '|' + esc(opt) + '">' + esc(opt) + '</button>';
+        });
+        h += '</div>';
+      }
+      h += '<div class="pbar-foot"><span class="pbar-eta">otherwise asked in the terminal in <span data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></span>' +
+        '<div class="pbar-acts"><input class="pbar-reply" type="text" placeholder="Type a reply…" data-qinput="' + k + '" />' +
+        '<button class="btn pbar-allow" data-answer-send="' + k + '">Reply</button></div></div>';
+    } else {
+      h += '<div class="pbar-reply-row"><input class="pbar-reply" type="text" placeholder="Optional message / reply if denying…" data-dreply="' + k + '" /></div>';
+      h += '<div class="pbar-foot"><span class="pbar-eta">otherwise asked in the terminal in <span data-countdown="' + p.expiresAt + '">' + mmss(p.expiresAt - Date.now()) + '</span></span>' +
+        '<div class="pbar-acts">' +
+        '<button class="btn pbar-deny" data-decide="' + k + '|deny">Deny</button>' +
+        '<button class="btn pbar-allow" data-decide="' + k + '|allow">Allow</button>' +
+        '</div></div>';
+    }
+    h += '</div>';
+    el.innerHTML = h;
     el.hidden = false;
   }
 
@@ -1275,12 +1337,29 @@
       return h + '</div>';
     }
     var hooked = ((a && a.sessions) || []).length > 0;
-    h += '<div class="agent-list">';
     var pins2 = pinnedAgentIds();
     var visSessions = sessions.filter(matchesAgentFilter).sort(function (x, y) {
       var px = pins2.indexOf(x.id) >= 0 ? 0 : 1, py = pins2.indexOf(y.id) >= 0 ? 0 : 1;
       return px - py;
     });
+    // Compact 2-column Sessions overview — tap any session to focus/open it on the Mac.
+    var glyphs = { claude: '✳', codex: '◎', antigravity: '◈' };
+    h += '<div class="sess-grid">';
+    visSessions.slice(0, 8).forEach(function (s) {
+      var isWait = s.status === 'attention';
+      var isWork = s.status === 'working';
+      var rightTxt = isWait ? ('waiting · ' + ago(s.updatedAt)) : ago(s.updatedAt);
+      var tag = canAct() ? 'button' : 'div';
+      var openAttr = canAct() ? ' type="button" data-agent-open="' + esc(s.id) + '|app" title="Tap to open on Mac"' : '';
+      h += '<' + tag + ' class="sess-pill st-' + esc(s.status) + '"' + openAttr + '>' +
+        '<span class="sdot"></span>' +
+        '<span class="sglyph ' + esc(s.source) + '">' + (glyphs[s.source] || '●') + '</span>' +
+        '<span class="sname">' + esc(s.project) + '</span>' +
+        '<span class="stime' + (isWait ? ' warn' : (isWork ? ' live' : '')) + '">' + esc(rightTxt) + '</span>' +
+        '</' + tag + '>';
+    });
+    h += '</div>';
+    h += '<div class="agent-list">';
     var maxAg = (state.expandedPage === 'agents') ? 12 : (mode === 'tv' ? 5 : 8);
     visSessions.slice(0, maxAg).forEach(function (s) {
       var ucls = s.status === 'done' && s.unseen ? ' unseen' : '';
@@ -1454,19 +1533,20 @@
   function focusButtons(f) {
     var on = f && f.shield;
     return '<div class="actions">' + (on ? '<button class="btn" data-focus-stop="1">End focus</button>' :
-      '<button class="btn" data-focus-start="25">Focus 25</button><button class="btn" data-focus-start="50">Focus 50</button>' +
-      '<button class="btn" data-focus-start="90">Focus 90</button>') + '</div>';
+      '<button class="btn" data-focus-start="15">15m</button><button class="btn" data-focus-start="25">25m</button>' +
+      '<button class="btn" data-focus-start="50">50m</button><button class="btn" data-focus-start="90">90m</button>') + '</div>';
   }
 
   function renderFocus(fs) {
-    var h = '<div class="card focus"><div class="label">Focus · Ikuna</div>';
+    var h = '<div class="card focus"><div class="label">Focus · Ikuna<span class="meta">' +
+      (fs && fs.focus && fs.focus.blockCount ? fs.focus.blockCount + ' deep blocks today' : 'Productivity & time') + '</span></div>';
     if (!fs || (!fs.focus && fs.error)) {
       return h + '<div class="muted">' + esc(fs && fs.error ? fs.error : 'Waiting for Ikuna…') + '</div>' + focusButtons(null) + '</div>';
     }
     var f = fs.focus;
     if (!f) return h + '<div class="muted">Waiting for Ikuna…</div></div>';
     var st = FOCUS[f.state] || FOCUS.away;
-    h += '<div class="focus-hero">' + ring(f, mode === 'tv' ? 150 : 112) + '<div class="fhero-text">' +
+    h += '<div class="focus-hero">' + ring(f, mode === 'tv' ? 140 : 112) + '<div class="fhero-text">' +
       '<div class="fword" style="color:' + st.color + '">' + st.word + '</div>';
     if (f.shield) h += '<div class="fsub"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span> left · back at ' + hm(f.shield.endsAt) + '</div>';
     else if (f.current) h += '<div class="fsub">' + esc(f.current.app) + ' · ' + esc(f.current.category) + ' · ' + dur((Date.now() - f.current.since) / 1000) + '</div>';
@@ -1474,10 +1554,39 @@
     h += '</div></div>';
     var pct = Math.min(100, f.deepTodaySec / (f.goalSec || 1) * 100);
     h += '<div class="goal"><div class="goal-bar"><div style="width:' + pct.toFixed(1) + '%"></div></div>' +
-      '<div class="goal-text">' + dur(f.deepTodaySec) + ' deep work of ' + dur(f.goalSec) + ' goal</div></div>';
+      '<div class="goal-text">' + dur(f.deepTodaySec) + ' deep work of ' + dur(f.goalSec) + ' goal' +
+      (f.deepPct != null && f.activeTodaySec ? ' · ' + f.deepPct + '% deep ratio' : '') + '</div></div>';
     h += '<div class="row">' + stat(f.focusScore != null ? f.focusScore : '–', 'focus score') +
-      stat(f.switches15, 'switches 15m') + stat(f.attentionSpanSec != null ? dur(f.attentionSpanSec).replace('0m', '<1m') : '–', 'attention') +
-      stat(dur(f.activeTodaySec), 'active today') + '</div>';
+      stat(dur(f.activeTodaySec), 'active today') +
+      stat(f.switches15, 'switches 15m') +
+      stat(f.attentionSpanSec != null ? dur(f.attentionSpanSec).replace('0m', '<1m') : '–', 'attention') + '</div>';
+
+    var cats = f.byCategory || [];
+    var apps = f.topApps || [];
+    if (cats.length || apps.length) {
+      h += '<div class="fk-panels">';
+      if (cats.length) {
+        h += '<div class="fk-panel"><div class="fk-ptitle">Where time went</div>';
+        cats.slice(0, 5).forEach(function (c) {
+          var col = CAT_COLORS[c.category] || '#7d8794';
+          h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl"><i class="fk-dot" style="background:' + col + '"></i>' +
+            esc(c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
+            '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, c.pct) + '%;background:' + col + '"></div></div></div>';
+        });
+        h += '</div>';
+      }
+      if (apps.length) {
+        h += '<div class="fk-panel"><div class="fk-ptitle">Top apps today</div>';
+        apps.slice(0, 5).forEach(function (a) {
+          var col = CAT_COLORS[a.category] || '#7cc4ff';
+          h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl">' + esc(a.app) + '</span>' +
+            '<span class="fk-val">' + dur(a.seconds) + ' · ' + a.pct + '%</span></div>' +
+            '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, a.pct) + '%;background:' + col + '"></div></div></div>';
+        });
+        h += '</div>';
+      }
+      h += '</div>';
+    }
     h += timeline(f);
     if (fs.error) h += '<div class="error">' + esc(fs.error) + '</div>';
     return h + focusButtons(f) + '</div>';
@@ -2046,6 +2155,7 @@
       '<button class="schip" data-pair-template="indie-founder">QR Indie Founder</button>' +
       '<button class="schip" data-pair-template="desk-control">QR Desk Control</button>' +
       '<button class="schip" data-pair-template="wall-tv">QR Wall TV (view)</button>' +
+      '<button class="schip" data-pair-template="ikuna-focus">QR Ikuna Focus</button>' +
       '<button class="schip" data-pair-template="minimal">QR Minimal (view)</button></div></div>';
     if (state.pairCode && state.pairCode.expiresAt > Date.now()) {
       h += '<div class="srow pair-qr-row"><div class="pair-qr-box">' + (state.pairCode.qrSvg || '') + '</div>' +
@@ -2825,7 +2935,11 @@
       case 'data-setting-value': return setSetting(parts[0], isNaN(Number(parts[1])) ? parts[1] : Number(parts[1]));
       case 'data-action': return feedback(t.el, api('/api/action/' + encodeURIComponent(v), 'POST'));
       case 'data-refresh': return feedback(t.el, api('/api/refresh', 'POST'), true);
-      case 'data-decide': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2] }));
+      case 'data-decide': {
+        var rInp = document.querySelector('[data-dreply="' + parts[0] + '|' + parts[1] + '"]');
+        var rMsg = rInp && rInp.value ? rInp.value.trim() : '';
+        return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/decide', 'POST', { requestId: parts[1], behavior: parts[2], message: rMsg || undefined }));
+      }
       case 'data-answer-option': return feedback(t.el, api('/api/agents/' + encodeURIComponent(parts[0]) + '/answer', 'POST', { promptId: parts[1], answer: parts.slice(2).join('|') }));
       case 'data-answer-send': {
         var inp = document.querySelector('[data-qinput="' + v + '"]');

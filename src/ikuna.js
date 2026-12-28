@@ -138,6 +138,31 @@ export function computeFocus({ sessions, recent, shield, now = Date.now(), goalM
   const shieldOn = !!(shield && shield.endsAt > now);
   const distracted = !!(live && DISTRACTING.has(live.category));
 
+  // Aggregate where time was spent today by category and by app.
+  const catMap = new Map();
+  const appMap = new Map();
+  let distractionSec = 0;
+  for (const w of work) {
+    const sec = Math.max(0, Number(w.activeSeconds) || 0);
+    if (!sec) continue;
+    const cat = w.category || 'other';
+    catMap.set(cat, (catMap.get(cat) || 0) + sec);
+    if (DISTRACTING.has(cat)) distractionSec += sec;
+    if (w.app) {
+      const prev = appMap.get(w.app) || { app: w.app, category: cat, seconds: 0 };
+      prev.seconds += sec;
+      appMap.set(w.app, prev);
+    }
+  }
+  const denom = Math.max(1, activeTodaySec);
+  const byCategory = [...catMap.entries()]
+    .map(([category, seconds]) => ({ category, seconds: Math.round(seconds), pct: Math.round((seconds / denom) * 100) }))
+    .sort((a, b) => b.seconds - a.seconds);
+  const topApps = [...appMap.values()]
+    .map((a) => ({ app: a.app, category: a.category, seconds: Math.round(a.seconds), pct: Math.round((a.seconds / denom) * 100) }))
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, 6);
+
   let state;
   if (shieldOn) state = (switches15 >= driftSwitches || distracted) ? 'drifting' : 'deep';
   else if (inBlock) state = 'deep';
@@ -155,6 +180,11 @@ export function computeFocus({ sessions, recent, shield, now = Date.now(), goalM
     driftSwitches,
     deepTodaySec: Math.round(deepTodaySec),
     activeTodaySec: Math.round(activeTodaySec),
+    distractionSec: Math.round(distractionSec),
+    deepPct: activeTodaySec > 0 ? Math.min(100, Math.round((deepTodaySec / activeTodaySec) * 100)) : 0,
+    blockCount: blocks.length,
+    byCategory,
+    topApps,
     goalSec: goalMinutes * 60,
     focusScore: summary.focusScore != null ? summary.focusScore : null,
     attentionSpanSec: summary.averageAttentionSpanSeconds != null ? Math.round(summary.averageAttentionSpanSeconds) : null,

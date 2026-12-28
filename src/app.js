@@ -753,8 +753,9 @@ export function createApp(config, deps = {}) {
     ['POST', /^\/api\/agents\/([^/]+)\/decide$/, 'act', async (req, res, m, auth) => {
       const b = await readJson(req);
       const id = decodeURIComponent(m[1]);
-      const r = agents.decide(id, b.requestId, b.behavior);
-      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.decide', sessionId: id, detail: b.behavior });
+      const msg = typeof b.message === 'string' && b.message.trim() ? b.message.trim().slice(0, 500) : undefined;
+      const r = agents.decide(id, b.requestId, b.behavior, msg);
+      pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.decide', sessionId: id, detail: msg ? `${b.behavior}: ${msg.slice(0, 80)}` : b.behavior });
       return r;
     }],
     ['POST', /^\/api\/agents\/([^/]+)\/answer$/, 'act', async (req, res, m, auth) => {
@@ -826,11 +827,23 @@ export function createApp(config, deps = {}) {
       return { ok: agents.cancelQueuedPrompt(id) };
     }],
     ['POST', /^\/api\/agents\/([^/]+)\/open$/, 'act', async (req, res, m, auth) => {
-      const s = agents.get(decodeURIComponent(m[1]));
+      const rawId = decodeURIComponent(m[1]);
+      const target = (await readJson(req).catch(() => ({}))).target;
+      let s = agents.get(rawId);
+      if (!s && rawId.startsWith('log:')) {
+        const logId = rawId.slice(4);
+        const p = ((state.tokens && state.tokens.sessions) || []).find((x) => x && x.id === logId);
+        if (p) {
+          s = { id: rawId, source: p.source, cwd: p.cwd || '', project: p.project || p.title || p.source };
+        }
+      }
       if (!s) throw Object.assign(new Error('unknown session'), { status: 404 });
-      const target = (await readJson(req)).target;
-      await openFor(s, target);
-      if (agents.markSeen) agents.markSeen(s.id);
+      if (s.source === 'antigravity' && plat.family === 'darwin' && target !== 'editor') {
+        await run('open', ['-a', 'Antigravity'], { timeout: 6000 });
+      } else {
+        await openFor(s, target);
+      }
+      if (agents.markSeen && !rawId.startsWith('log:')) agents.markSeen(s.id);
       pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'agent.open', sessionId: s.id, detail: target || 'app' });
       return { ok: true };
     }],

@@ -104,6 +104,14 @@ export const ROLE_TEMPLATES = [
     tickerSuggestions: [],
     autoRules: ['approval-waiting', 'quota-critical'],
   },
+  {
+    id: 'ikuna-focus', name: 'Ikuna Focus', role: 'focus', mode: 'phone', scope: 'act',
+    desc: 'Dedicated Ikuna focus screen: time breakdown, top apps, deep-work goal and shield timers.',
+    pages: ['focus'],
+    macroPages: [],
+    tickerSuggestions: [],
+    autoRules: ['meeting-soon'],
+  },
 ];
 
 export function templateById(id) {

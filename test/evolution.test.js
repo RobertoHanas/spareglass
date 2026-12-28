@@ -10,14 +10,15 @@ import {
 
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 
-test('five role templates, wall TV is view-only', () => {
-  assert.equal(ROLE_TEMPLATES.length, 5);
+test('role templates include wall TV view-only and Ikuna Focus', () => {
+  assert.equal(ROLE_TEMPLATES.length, 6);
   assert.deepEqual(ROLE_TEMPLATES.map((t) => t.id),
-    ['ai-coder', 'indie-founder', 'desk-control', 'wall-tv', 'minimal']);
+    ['ai-coder', 'indie-founder', 'desk-control', 'wall-tv', 'minimal', 'ikuna-focus']);
   assert.equal(templateById('wall-tv').scope, 'view');
   assert.equal(templateById('wall-tv').mode, 'tv');
+  assert.deepEqual(templateById('ikuna-focus').pages, ['focus']);
   assert.equal(templateById('nope'), null);
-  for (const t of ROLE_TEMPLATES) assert.ok(t.pages.length >= 3, t.id);
+  for (const t of ROLE_TEMPLATES) assert.ok(t.pages.length >= 1, t.id);
 });
 
 test('applyTemplate merge keeps user pages and buttons, adds template ones once', () => {
@@ -172,7 +173,7 @@ test('module manifest must declare what leaves the Mac', () => {
 test('demo and snapshot are self-contained', () => {
   const d = demoEvolution(NOW);
   assert.equal(d.demo, true);
-  assert.equal(d.templates.length, 5);
+  assert.equal(d.templates.length, 6);
   assert.ok(d.forecast.sources.claude.h5.used > 0);
   const snap = evolutionSnapshot({
     config: { evolution: { template: 'ai-coder' } },
