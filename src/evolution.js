@@ -245,8 +245,15 @@ export function quotaForecast(tokens, limits, now = Date.now()) {
       used: bw[src] && bw[src].cost, cap: lim.d7, windowHours: 24 * 7,
       resetsAt: null, now,
     });
-    // 7d is a rolling window with no single reset; projection is pace only.
+    // 7d is a rolling window with no single reset; projection is 24h pace and
+    // status reflects current fill or hitting cap within 24–48h.
     d7.projectedAtReset = Math.round((d7.used + d7.burnPerHour * 24) * 100) / 100;
+    if (d7.cap > 0) {
+      if (d7.used >= d7.cap) d7.status = 'exceeded';
+      else if (d7.pct >= 90 || (d7.etaToCapHours != null && d7.etaToCapHours <= 24)) d7.status = 'critical';
+      else if (d7.pct >= 75 || (d7.etaToCapHours != null && d7.etaToCapHours <= 48)) d7.status = 'watch';
+      else d7.status = 'ok';
+    }
     const status = rank[h5.status] >= rank[d7.status] ? h5.status : d7.status;
     if (rank[status] > rank[worst]) worst = status;
     out[src] = { h5, d7, status };
