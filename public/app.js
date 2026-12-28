@@ -1731,6 +1731,9 @@
       }
     }
     state.pageIds = pages.map(function (p) { return p.id; });
+    state.pageSections = pages.map(function (p) { return p.section; });
+    var idx = currentId ? state.pageIds.indexOf(currentId) : -1;
+    state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
     // Auto page rules: approval, failing PR, quota, meeting, revenue, idle.
     // One jump per rule change, never while a sheet is open or after a touch.
     var auto = d.evolution && d.evolution.autoRule;
@@ -1742,9 +1745,6 @@
       if (autoIdx >= 0 && mode !== 'tv') state.page = autoIdx;
     }
     if (!auto) state.lastAutoRule = '';
-    state.pageSections = pages.map(function (p) { return p.section; });
-    var idx = currentId ? state.pageIds.indexOf(currentId) : -1;
-    state.page = idx >= 0 ? idx : Math.min(state.page, pages.length - 1);
     var n = pages.length;
     $('pages').className = state.expandedPage ? 'rows-1 expanded-wrap' : (n > 8 ? 'rows-3' : (n > 4 ? 'rows-2' : 'rows-1'));
     $('pages').innerHTML = pages.map(function (p, i) {
@@ -2657,7 +2657,12 @@
         return feedback(t.el, api('/api/evolution/template', 'POST', { templateId: v, mode: 'merge' }).then(function (r) {
           if (r && r.template && r.template.pages) {
             store.set('spareglass.pages', r.template.pages.join(','));
-            if (r.template.mode) { mode = r.template.mode; store.set('spareglass.mode', mode); }
+            if (r.template.mode) {
+              mode = r.template.mode;
+              store.set('spareglass.mode', mode);
+              document.body.classList.toggle('tv', mode === 'tv');
+              if (mode !== 'tv') document.body.classList.remove('tablet');
+            }
           }
           toast({ level: 'info', kind: 'info', title: 'Template applied', body: (r && r.template && r.template.name) || v });
           return poll();

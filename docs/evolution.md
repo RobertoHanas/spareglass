@@ -1,8 +1,5 @@
 # Spareglass evolution layer
 
-Status: built on branch `feat/spareglass-evolution`, merge is Roberto's call.
-Nothing here is published or deployed by this change.
-
 ## Why
 
 The spare-phone panel category moved fast: visual editors, templates and QR
@@ -80,27 +77,11 @@ another general desk panel.
 - `POST /api/screens/pair` (admin): `{ templateId }` or `{ scope, name }`.
 - `POST /api/screens/:id/profile` (admin): per-screen profile.
 
-## Wider options lesson (recorded 2026-12-28)
-
-Roberto: "The options you give are limited." The standing
-full-build / pilot / proposed / drop menu is too narrow for product
-decisions. Wider menu to offer beside it, each defined in plain words
-before the tap: steal one piece only, combine with another product,
-distribution first, monetise, partner or list, research users first,
-kill or park the product, and full build. Scope labels alone do not land;
-say what will be built, why, cost or risk, what stays off, and what
-Roberto still decides. For this Spareglass decision he chose full build.
-
 ## Honest limits
 
 - Forecast is pace-based from local log buckets, not provider quota truth.
   The 7d window has no single reset, so its projection is pace only.
 - Auto rules read existing snapshot signals; calendar meeting-soon uses
-  focus state until a calendar source exists.
+  focus state until a calendar source is configured.
 - Editor preview is a faithful render model, not drag-and-drop. Reorder is
   tap-based, which suits old phone and TV browsers.
-- Needs a real phone and TV pass before merge confidence: QR template
-  pairing, editor on small screens, auto page jumps, view-only denial.
-- Existing test suite was not run against this branch in the build
-  environment; new evolution tests pass (12/12) and changed files pass
-  syntax checks. Run `npm test` on the Mac before merging.

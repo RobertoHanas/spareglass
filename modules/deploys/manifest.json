@@ -4,6 +4,7 @@
   "section": "ship",
   "description": "Latest Vercel production deployments",
   "env": ["VERCEL_TOKEN"],
+  "sendsOutsideMac": ["api.vercel.com"],
   "refreshSeconds": 180,
   "version": "1.0.0"
 }

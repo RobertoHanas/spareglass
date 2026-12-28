@@ -545,6 +545,9 @@ export function createApp(config, deps = {}) {
     }],
     ['POST', /^\/api\/action\/([\w.-]+)$/, 'act', async (req, res, m, auth) => {
       const def = actionDefs().get(m[1]);
+      if (!def && (!actions.has || !actions.has(m[1]))) {
+        throw Object.assign(new Error('unknown action'), { status: 404 });
+      }
       const verdict = authorizeAction(def, auth.scope, config.evolution || {});
       if (!verdict.ok) {
         pairing.recordAudit({ screenId: auth.id, screenName: auth.name, scope: auth.scope, action: 'macro.denied', detail: `${m[1]} needs ${verdict.required}` });
