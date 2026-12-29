@@ -119,7 +119,7 @@ const DISTRACTING = new Set(['entertainment', 'social', 'games']);
 // Pure: turn Ikuna data into what the focus display shows.
 // Accepts either `daySummary` (from `get_activity_summary`, exact full-day
 // totals matching the Ikuna app) or legacy `sessions` + `recent` objects.
-export function computeFocus({ daySummary, dayRange, sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
+export function computeFocus({ daySummary, dayRange, contextTimeline, sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
   const ds = (daySummary && daySummary.summary) || daySummary || null;
   const rawWork = (ds && Array.isArray(ds.workSessions) ? ds.workSessions : null)
     || ((sessions && sessions.workSessions) || []);
@@ -246,6 +246,54 @@ export function computeFocus({ daySummary, dayRange, sessions, recent, shield, n
     switches: Math.round(priorDays.reduce((a, d) => a + d.switches, 0) / priorDays.length),
   } : null;
 
+  // Build 15-minute Performance Overview buckets from midnight to now using
+  // full-day get_context_timeline events (falling back to workSessions).
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  const startMs = dayStart.getTime();
+  const BUCKET_MS = 15 * 60000;
+  const rawEvents = (contextTimeline && contextTimeline.timeline && Array.isArray(contextTimeline.timeline.events)
+    ? contextTimeline.timeline.events
+    : (contextTimeline && Array.isArray(contextTimeline.events) ? contextTimeline.events : null));
+  const bucketCount = Math.max(4, Math.min(96, Math.ceil((now - startMs) / BUCKET_MS)));
+  const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+    ts: startMs + i * BUCKET_MS,
+    switches: 0,
+    activeSec: 0,
+  }));
+  if (rawEvents && rawEvents.length) {
+    for (const ev of rawEvents) {
+      const t = Date.parse(ev.occurredAt);
+      if (!Number.isFinite(t) || t < startMs || t > now + BUCKET_MS) continue;
+      const bi = Math.min(bucketCount - 1, Math.max(0, Math.floor((t - startMs) / BUCKET_MS)));
+      if (ev.kind === 'context_switch') buckets[bi].switches += 1;
+      const sec = Math.max(0, Number(ev.creditedForegroundSeconds != null ? ev.creditedForegroundSeconds : ev.activeSeconds) || 0);
+      if (ev.kind !== 'break') buckets[bi].activeSec = Math.min(900, buckets[bi].activeSec + sec);
+    }
+  } else {
+    for (const w of work) {
+      if (w.start < startMs || w.start > now + BUCKET_MS) continue;
+      const bi = Math.min(bucketCount - 1, Math.max(0, Math.floor((w.start - startMs) / BUCKET_MS)));
+      buckets[bi].switches += 1;
+      buckets[bi].activeSec = Math.min(900, buckets[bi].activeSec + Math.max(0, Number(w.activeSeconds) || 0));
+    }
+  }
+  const activeBuckets = buckets.filter((b) => b.switches > 0 || b.activeSec > 0);
+  const avgSwitches15 = activeBuckets.length
+    ? Math.round(activeBuckets.reduce((a, b) => a + b.switches, 0) / activeBuckets.length)
+    : 0;
+  // Trim leading empty hours only if the user started after 06:00, keeping clean hour boundary.
+  let trimFrom = 0;
+  if (buckets.length > 24) {
+    const firstActive = buckets.findIndex((b) => b.switches > 0 || b.activeSec > 0);
+    if (firstActive > 4) trimFrom = Math.floor((firstActive - 1) / 4) * 4;
+  }
+  const perfBuckets = buckets.slice(trimFrom).map((b) => ({
+    ts: b.ts,
+    switches: b.switches,
+    activePct: Math.min(100, Math.round((b.activeSec / 900) * 100)),
+  }));
+
   return {
     state,
     shield: shieldOn ? { startedAt: shield.startedAt, endsAt: shield.endsAt, minutes: shield.minutes } : null,
@@ -253,6 +301,7 @@ export function computeFocus({ daySummary, dayRange, sessions, recent, shield, n
     block: inBlock ? { since: lastBlock.start, app: lastBlock.app } : null,
     switches15,
     switchesToday,
+    avgSwitches15,
     driftSwitches,
     deepTodaySec: Math.round(deepTodaySec),
     activeTodaySec: Math.round(activeTodaySec),
@@ -266,6 +315,7 @@ export function computeFocus({ daySummary, dayRange, sessions, recent, shield, n
     week,
     prevDay,
     avg7,
+    perfBuckets,
     goalSec: goalMinutes * 60,
     focusScore: summary.focusScore != null ? summary.focusScore : null,
     attentionSpanSec: summary.averageAttentionSpanSeconds != null ? Math.round(summary.averageAttentionSpanSeconds) : null,
@@ -290,20 +340,29 @@ export class IkunaSource {
       const now = this.now();
       const today = dayKey(now);
       let daySummary = null;
+      let contextTimeline = null;
       let sessions = null;
       let recent = null;
       try {
         const res = await this.client.callTool('get_activity_summary', { localDate: today });
         if (res && (res.summary || res.activeSeconds != null)) daySummary = res;
       } catch { /* fall back to get_sessions + get_recent_activity */ }
-      if (daySummary && (!this._rangeCache || now - this._rangeAt > 5 * 60000)) {
+      if (daySummary) {
         try {
-          const r = await this.client.callTool('get_activity_range', { days: 7 });
-          if (r && ((r.range && Array.isArray(r.range.days)) || Array.isArray(r.days))) {
-            this._rangeCache = r;
-            this._rangeAt = now;
+          const tl = await this.client.callTool('get_context_timeline', { localDate: today });
+          if (tl && ((tl.timeline && Array.isArray(tl.timeline.events)) || Array.isArray(tl.events))) {
+            contextTimeline = tl;
           }
-        } catch { /* optional 7-day range */ }
+        } catch { /* optional context timeline */ }
+        if (!this._rangeCache || now - this._rangeAt > 5 * 60000) {
+          try {
+            const r = await this.client.callTool('get_activity_range', { days: 7 });
+            if (r && ((r.range && Array.isArray(r.range.days)) || Array.isArray(r.days))) {
+              this._rangeCache = r;
+              this._rangeAt = now;
+            }
+          } catch { /* optional 7-day range */ }
+        }
       }
       if (!daySummary) {
         [sessions, recent] = await Promise.all([
@@ -313,7 +372,7 @@ export class IkunaSource {
       }
       if (this.shield && this.shield.endsAt <= now) this.shield = null;
       this.focus = computeFocus({
-        daySummary, dayRange: this._rangeCache, sessions, recent, shield: this.shield, now,
+        daySummary, dayRange: this._rangeCache, contextTimeline, sessions, recent, shield: this.shield, now,
         goalMinutes: this.goalMinutes, driftSwitches: this.driftSwitches,
       });
       this.error = null;

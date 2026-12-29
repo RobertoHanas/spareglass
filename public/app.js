@@ -1603,6 +1603,84 @@
       '</svg>';
   }
 
+  function smoothPath(pts) {
+    if (!pts.length) return '';
+    if (pts.length === 1) return 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
+    var d = 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)];
+      var p1 = pts[i];
+      var p2 = pts[i + 1];
+      var p3 = pts[Math.min(pts.length - 1, i + 2)];
+      var c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      var c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      var c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      var c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ' C' + c1x.toFixed(1) + ',' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ',' + c2y.toFixed(1) + ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1);
+    }
+    return d;
+  }
+
+  function renderPerfChart(f) {
+    var b = f.perfBuckets || [];
+    if (b.length < 2) return '';
+    var W = 820, H = 200, padL = 34, padR = 14, padT = 16, padB = 26;
+    var plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
+    var maxSw = 10;
+    b.forEach(function (x) { if (x.switches > maxSw) maxSw = x.switches; });
+    maxSw = Math.ceil(maxSw / 5) * 5;
+    var swPts = [], actPts = [];
+    b.forEach(function (x, i) {
+      var px = padL + (i / (b.length - 1)) * plotW;
+      var sy = baseY - (Math.min(maxSw, x.switches) / maxSw) * plotH;
+      var ay = baseY - (Math.min(100, x.activePct) / 100) * plotH;
+      swPts.push([px, sy]);
+      actPts.push([px, ay]);
+    });
+    var grid = '';
+    [0, 0.33, 0.66, 1].forEach(function (fr) {
+      var gy = baseY - fr * plotH;
+      var val = Math.round(fr * maxSw);
+      grid += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" stroke="rgba(255,255,255,.07)" stroke-dasharray="3 4"/>' +
+        '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" text-anchor="end" class="fk-axis">' + val + '</text>';
+    });
+    var xLabels = '';
+    var labelStep = Math.max(1, Math.round(b.length / 8));
+    b.forEach(function (x, i) {
+      if (i % labelStep !== 0 && i !== b.length - 1) return;
+      var px = padL + (i / (b.length - 1)) * plotW;
+      xLabels += '<text x="' + px.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" class="fk-axis">' + (i === b.length - 1 ? 'now' : hm(x.ts)) + '</text>';
+    });
+    var swLine = smoothPath(swPts);
+    var actLine = smoothPath(actPts);
+    var swArea = swLine + ' L' + swPts[swPts.length - 1][0].toFixed(1) + ',' + baseY + ' L' + swPts[0][0].toFixed(1) + ',' + baseY + ' Z';
+    var actArea = actLine + ' L' + actPts[actPts.length - 1][0].toFixed(1) + ',' + baseY + ' L' + actPts[0][0].toFixed(1) + ',' + baseY + ' Z';
+    var avgLine = '';
+    if (f.avgSwitches15 > 0) {
+      var avY = baseY - (Math.min(maxSw, f.avgSwitches15) / maxSw) * plotH;
+      avgLine = '<line x1="' + padL + '" y1="' + avY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + avY.toFixed(1) + '" stroke="rgba(255,107,107,.45)" stroke-dasharray="4 4"/>' +
+        '<text x="' + (W - padR - 4) + '" y="' + Math.max(12, avY - 5).toFixed(1) + '" text-anchor="end" class="fk-avg-tag">' + f.avgSwitches15 + ' avg / 15m</text>';
+    }
+    var swTotal = f.switchesToday != null ? f.switchesToday : f.switches15;
+    return '<div class="fk-perf-card"><div class="fk-perf-head">' +
+      '<div><div class="fk-perf-title">Performance Overview</div>' +
+      '<div class="fk-perf-sub"><span class="fk-dot-r"></span><b>' + swTotal + '</b> context shifts' +
+      ' &nbsp;·&nbsp; <span class="fk-dot-b"></span><b>' + dur(f.activeTodaySec) + '</b> active today</div></div>' +
+      '<div class="fk-perf-note">15-min trend · switches (red) &amp; activity (blue)</div></div>' +
+      '<svg class="fk-perf-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+      '<defs>' +
+      '<linearGradient id="sgAct" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3b82f6" stop-opacity=".34"/><stop offset="100%" stop-color="#3b82f6" stop-opacity=".02"/></linearGradient>' +
+      '<linearGradient id="sgSw" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff5c5c" stop-opacity=".32"/><stop offset="100%" stop-color="#ff5c5c" stop-opacity=".02"/></linearGradient>' +
+      '</defs>' +
+      grid +
+      '<path d="' + actArea + '" fill="url(#sgAct)"/>' +
+      '<path d="' + swArea + '" fill="url(#sgSw)"/>' +
+      '<path d="' + actLine + '" fill="none" stroke="#4f9cff" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="' + swLine + '" fill="none" stroke="#ff5c5c" stroke-width="2.4" stroke-linecap="round"/>' +
+      avgLine + xLabels +
+      '</svg></div>';
+  }
+
   function renderFocus(fs) {
     var h = '<div class="card focus"><div class="label">Focus · Ikuna<span class="meta">' +
       (fs && fs.focus && fs.focus.blockCount ? fs.focus.blockCount + ' deep blocks today' : 'Productivity & time') + '</span></div>';
@@ -1615,83 +1693,67 @@
     var pct = Math.min(100, f.deepTodaySec / (f.goalSec || 1) * 100);
     var shieldOn = !!(f && f.shield);
 
-    // Top bento row: Live Focus Hero + Dedicated Focus Shield Timer
-    h += '<div class="fk-top">';
-    h += '<div class="fk-hero-card"><div class="focus-hero">' + ring(f, mode === 'tv' ? 116 : 100) + '<div class="fhero-text">' +
-      '<div class="fword" style="color:' + st.color + '">' + st.word + '</div>';
-    if (shieldOn) h += '<div class="fsub"><span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span> left · back at ' + hm(f.shield.endsAt) + '</div>';
-    else if (f.current) h += '<div class="fsub">' + esc(f.current.app) + ' · ' + esc(f.current.category) + ' · ' + dur((Date.now() - f.current.since) / 1000) + '</div>';
-    else if (f.lastActivity) h += '<div class="fsub">Last activity ' + hm(f.lastActivity) + '</div>';
-    h += '<div class="goal fk-goal"><div class="goal-bar"><div style="width:' + pct.toFixed(1) + '%;background:' + st.color + '"></div></div>' +
-      '<div class="goal-text">' + dur(f.deepTodaySec) + ' deep work of ' + dur(f.goalSec) + ' goal' +
-      (f.deepPct != null && f.activeTodaySec ? ' · ' + f.deepPct + '% deep' : '') + '</div></div>';
-    h += '</div></div></div>';
-
-    h += '<div class="fk-shield-card"><div class="fk-ptitle">Focus Shield</div>' +
-      '<div class="fk-shield-val">' + (shieldOn
-        ? '<span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span>'
-        : 'Ready') + '</div>' +
-      '<div class="fk-shield-sub">' + (shieldOn ? 'Ends at ' + hm(f.shield.endsAt) : 'Start a distraction-free block') + '</div>' +
-      '<div class="fk-timers">' + (shieldOn
-        ? '<button class="fk-tbtn stop" data-focus-stop="1">End focus</button>'
-        : '<button class="fk-tbtn" data-focus-start="15">15m</button>' +
-        '<button class="fk-tbtn" data-focus-start="25">25m</button>' +
-        '<button class="fk-tbtn" data-focus-start="50">50m</button>' +
-        '<button class="fk-tbtn" data-focus-start="90">90m</button>') +
-      '</div></div>';
-    h += '</div>';
-
-    // Full-width KPI strip matching Ikuna Dashboard with yesterday / 7d-avg deltas
+    // 1. Bold, scannable KPI strip (Focus Score, Deep Work, Context Switches, Active & Breaks)
     var scoreCol = f.focusScore != null ? (f.focusScore >= 75 ? 'var(--good)' : (f.focusScore >= 50 ? 'var(--warn)' : 'var(--bad)')) : 'var(--text)';
     var swVal = f.switchesToday != null ? f.switchesToday : f.switches15;
-    var swLbl = f.switchesToday != null ? 'Switches today' : 'Switches 15m';
-    var brkVal = f.breakTodaySec ? dur(f.breakTodaySec) : (f.blockCount ? String(f.blockCount) : '0m');
-    var brkLbl = f.breakTodaySec ? ('Breaks (' + (f.breakCount || 0) + ')') : 'Deep blocks';
-    var scoreSub = (f.prevDay && f.prevDay.focusScore != null && f.focusScore != null)
-      ? ((f.focusScore - f.prevDay.focusScore >= 0 ? '+' : '') + (f.focusScore - f.prevDay.focusScore) + ' vs yesterday')
-      : (f.avg7 ? ('7d avg ' + f.avg7.focusScore) : '');
-    var activeSub = f.avg7 ? ('7d avg ' + dur(f.avg7.activeSec)) : '';
-    var swSub = f.avg7 ? ('7d avg ' + f.avg7.switches) : '';
-    var brkSub = f.breakCount && f.breakTodaySec ? ('avg ' + dur(f.breakTodaySec / f.breakCount)) : (f.attentionSpanSec ? ('avg span ' + dur(f.attentionSpanSec)) : '');
+    var swCol = (f.avg7 && swVal > f.avg7.switches) ? 'var(--bad)' : (swVal > 200 ? 'var(--warn)' : 'var(--text)');
+    var scoreDelta = (f.prevDay && f.prevDay.focusScore != null && f.focusScore != null) ? (f.focusScore - f.prevDay.focusScore) : null;
+    var scoreSub = scoreDelta != null ? ((scoreDelta >= 0 ? '▲ +' : '▼ ') + scoreDelta + ' vs yesterday') : (f.avg7 ? ('7d avg ' + f.avg7.focusScore) : '');
+    var swSub = (f.avgSwitches15 ? (f.avgSwitches15 + '/15m · ') : '') + (f.avg7 ? ('7d avg ' + f.avg7.switches) : 'today');
+    var activeSub = f.breakTodaySec ? (dur(f.breakTodaySec) + ' breaks (' + (f.breakCount || 0) + ')') : (f.avg7 ? ('7d avg ' + dur(f.avg7.activeSec)) : '');
 
-    h += '<div class="fk-kpis">' +
-      '<div class="fk-kpi"><div class="fk-kval" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div><div class="fk-klbl">Focus score</div>' + (scoreSub ? '<div class="fk-ksub">' + esc(scoreSub) + '</div>' : '') + '</div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active time</div>' + (activeSub ? '<div class="fk-ksub">' + esc(activeSub) + '</div>' : '') + '</div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + swVal + '</div><div class="fk-klbl">' + swLbl + '</div>' + (swSub ? '<div class="fk-ksub">' + esc(swSub) + '</div>' : '') + '</div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + brkVal + '</div><div class="fk-klbl">' + brkLbl + '</div>' + (brkSub ? '<div class="fk-ksub">' + esc(brkSub) + '</div>' : '') + '</div>' +
+    h += '<div class="fk-kpis fk-kpis-lg">' +
+      '<div class="fk-kpi fk-kpi-hero"><div class="fk-krow">' + ring(f, 76) +
+      '<div class="fk-kmeta"><div class="fk-klbl">' + esc(st.word) + '</div>' +
+      '<div class="fk-kval-lg" style="color:' + st.color + '">' + dur(f.deepTodaySec) + '</div>' +
+      '<div class="fk-ksub">' + Math.round(pct) + '% of ' + dur(f.goalSec) + ' · ' + f.deepPct + '% deep</div></div></div></div>' +
+      '<div class="fk-kpi"><div class="fk-klbl">Focus score</div><div class="fk-kval-lg" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div>' +
+      (scoreSub ? '<div class="fk-ksub' + (scoreDelta != null ? (scoreDelta >= 0 ? ' goodtxt' : ' badtxt') : '') + '">' + esc(scoreSub) + '</div>' : '') + '</div>' +
+      '<div class="fk-kpi"><div class="fk-klbl">Context switches</div><div class="fk-kval-lg" style="color:' + swCol + '">' + swVal + '</div>' +
+      '<div class="fk-ksub">' + esc(swSub) + '</div></div>' +
+      '<div class="fk-kpi"><div class="fk-klbl">Active time</div><div class="fk-kval-lg">' + dur(f.activeTodaySec) + '</div>' +
+      (activeSub ? '<div class="fk-ksub">' + esc(activeSub) + '</div>' : '') + '</div>' +
       '</div>';
 
-    // Graphs + Breakdown row: 7-day trend chart, Category Donut + bars, Top Apps
+    // 2. Hero Full-Width Performance Overview Dual-Area Spline Chart (00:00 -> now)
+    h += renderPerfChart(f);
+
+    // 3. Bottom 2-column spacious split: Left = Categories Donut + Top Apps, Right = 7-Day Trend + Focus Shield
     var cats = f.byCategory || [];
     var apps = f.topApps || [];
-    var weekHtml = renderFocusWeekChart(f.week);
-    if (weekHtml || cats.length || apps.length) {
-      h += '<div class="fk-panels">';
-      if (weekHtml) h += weekHtml;
-      if (cats.length) {
-        h += '<div class="fk-panel"><div class="fk-ptitle">Where time went</div><div class="fk-donut-wrap">' +
-          renderCategoryDonut(cats, f.activeTodaySec) + '<div class="fk-donut-list">';
-        cats.slice(0, 5).forEach(function (c) {
-          var col = CAT_COLORS[c.category] || '#7d8794';
-          h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl"><i class="fk-dot" style="background:' + col + '"></i>' +
-            esc(c.label || c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
-            '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, c.pct) + '%;background:' + col + '"></div></div></div>';
-        });
-        h += '</div></div></div>';
-      }
+    h += '<div class="fk-panels">';
+    if (cats.length || apps.length) {
+      h += '<div class="fk-panel fk-wide"><div class="fk-ptitle">Where time went &amp; Top apps</div><div class="fk-donut-wrap">' +
+        renderCategoryDonut(cats, f.activeTodaySec) + '<div class="fk-donut-list">';
+      cats.slice(0, 4).forEach(function (c) {
+        var col = CAT_COLORS[c.category] || '#7d8794';
+        h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl"><i class="fk-dot" style="background:' + col + '"></i>' +
+          esc(c.label || c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
+          '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, c.pct) + '%;background:' + col + '"></div></div></div>';
+      });
       if (apps.length) {
-        h += '<div class="fk-panel"><div class="fk-ptitle">Top apps today</div>';
+        h += '<div class="fk-app-pills">';
         apps.slice(0, 5).forEach(function (a) {
-          var col = CAT_COLORS[a.category] || '#7cc4ff';
-          h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl">' + esc(a.app) + '</span>' +
-            '<span class="fk-val">' + dur(a.seconds) + ' · ' + a.pct + '%</span></div>' +
-            '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, a.pct) + '%;background:' + col + '"></div></div></div>';
+          h += '<span class="fk-apill"><b>' + esc(a.app) + '</b> ' + dur(a.seconds) + '</span>';
         });
         h += '</div>';
       }
-      h += '</div>';
+      h += '</div></div></div>';
     }
-    h += '<div class="fk-tl-card"><div class="fk-ptitle">Today\'s timeline</div>' + timeline(f) + '</div>';
+    var weekHtml = renderFocusWeekChart(f.week);
+    h += '<div class="fk-col-r">';
+    if (weekHtml) h += weekHtml;
+    h += '<div class="fk-shield-bar"><div class="fk-sb-info"><div class="fk-ptitle">Focus Shield</div>' +
+      '<div class="fk-sb-sub">' + (shieldOn ? ('Ends at ' + hm(f.shield.endsAt) + ' · <span data-countdown="' + f.shield.endsAt + '">' + mmss(f.shield.endsAt - Date.now()) + '</span>') : (f.current ? (esc(f.current.app) + ' · ' + esc(f.current.category)) : 'Start a distraction-free block')) + '</div></div>' +
+      '<div class="fk-timers">' + (shieldOn
+        ? '<button class="fk-tbtn stop" data-focus-stop="1">End focus</button>'
+        : '<button class="fk-tbtn" data-focus-start="15">15m</button>' +
+          '<button class="fk-tbtn" data-focus-start="25">25m</button>' +
+          '<button class="fk-tbtn" data-focus-start="50">50m</button>' +
+          '<button class="fk-tbtn" data-focus-start="90">90m</button>') +
+      '</div></div></div>';
+    h += '</div>';
+
     if (fs.error) h += '<div class="error">' + esc(fs.error) + '</div>';
     return h + '</div>';
   }
