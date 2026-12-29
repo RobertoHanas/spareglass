@@ -1945,7 +1945,7 @@
     if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) add('apps', null, renderApps(ig));
     if (ig.release && ig.release.configured) add('release', null, renderRelease(ig));
     if (ig.github && ig.github.configured) add('github', null, renderGithub(ig.github));
-    if (d.focus) add('focus', null, renderFocus(d.focus));
+    if (d.focus && (d.focus.focus || (allowedList() && allowedList().indexOf('focus') >= 0))) add('focus', null, renderFocus(d.focus));
     add('needs', null, renderNeedsYou(d.agents, d.settings, d.tokens));
     add('agents', null, renderAgents(d.agents, d.settings, d.tokens));
     if (d.macro && d.macro.length) add('macro', null, renderMacro(d.macro));
@@ -2251,7 +2251,7 @@
       if ((ig.appStore && ig.appStore.configured) || (ig.sparkle && ig.sparkle.configured)) groups.push(['apps', 'Apps']);
       if (ig.release && ig.release.configured) groups.push(['release', 'Release']);
       if (ig.github && ig.github.configured) groups.push(['github', 'GitHub']);
-      if (d.focus) groups.push(['focus', 'Focus']);
+      if (d.focus && d.focus.focus) groups.push(['focus', 'Focus']);
       if (d.macro && d.macro.length) groups.push(['macro', 'Macro pad']);
       groups.push(['mac', 'Mac']);
       groups.forEach(function (g) {
