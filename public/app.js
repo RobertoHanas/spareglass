@@ -10,8 +10,9 @@
   var NIGHT_FROM = 23, NIGHT_TO = 7;
   var TV_ROTATE_MS = 30000;
   var SECTIONS = [
-    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business', 'focus'] },
+    { id: 'now', name: 'Now', keys: ['agents', 'sites', 'business'] },
     { id: 'agents', name: 'Agents', keys: ['needs', 'limits', 'costs', 'tokens'] },
+    { id: 'ikuna', name: 'Ikuna', keys: ['focus'] },
     { id: 'growth', name: 'Growth', keys: ['analytics', 'dashboards', 'search'] },
     { id: 'ship', name: 'Ship', keys: ['apps', 'release', 'github'] },
     { id: 'control', name: 'Control', keys: ['macro', 'mac', 'mesh'] },
@@ -1580,9 +1581,9 @@
       '<div class="fk-timers">' + (shieldOn
         ? '<button class="fk-tbtn stop" data-focus-stop="1">End focus</button>'
         : '<button class="fk-tbtn" data-focus-start="15">15m</button>' +
-          '<button class="fk-tbtn" data-focus-start="25">25m</button>' +
-          '<button class="fk-tbtn" data-focus-start="50">50m</button>' +
-          '<button class="fk-tbtn" data-focus-start="90">90m</button>') +
+        '<button class="fk-tbtn" data-focus-start="25">25m</button>' +
+        '<button class="fk-tbtn" data-focus-start="50">50m</button>' +
+        '<button class="fk-tbtn" data-focus-start="90">90m</button>') +
       '</div></div>';
     h += '</div>';
 
@@ -1990,6 +1991,7 @@
     if (!auto) state.lastAutoRule = '';
     var n = pages.length;
     var pagesEl = $('pages');
+    var prevGridScroll = pagesEl.scrollTop;
     var savedScroll = {};
     var prevPages = pagesEl.querySelectorAll('[data-page-id]');
     for (var si = 0; si < prevPages.length; si++) {
@@ -2019,6 +2021,7 @@
       var ndEl = ne.querySelector('.deck-grid'); if (ndEl && sr.dgrid) ndEl.scrollTop = sr.dgrid;
       var nlEl = ne.querySelector('.list'); if (nlEl && sr.list) nlEl.scrollTop = sr.list;
     }
+    if (prevGridScroll) pagesEl.scrollTop = prevGridScroll;
     renderSections();
     renderDots();
     renderBadges();
