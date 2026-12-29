@@ -1549,6 +1549,60 @@
       '<button class="btn" data-focus-start="50">50m</button><button class="btn" data-focus-start="90">90m</button>') + '</div>';
   }
 
+  function renderFocusWeekChart(week) {
+    if (!week || !week.length) return '';
+    var W = 340, H = 136, padL = 8, padR = 8, padT = 18, padB = 22;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var maxSec = 3600;
+    week.forEach(function (d) { if (d.activeSec > maxSec) maxSec = d.activeSec; });
+    var step = plotW / week.length;
+    var bw = Math.min(28, step * 0.56);
+    var bars = '', pts = [], labels = '';
+    week.forEach(function (d, i) {
+      var cx = padL + step * i + step / 2;
+      var bx = cx - bw / 2;
+      var ah = Math.max(2, (d.activeSec / maxSec) * plotH);
+      var dh = Math.max(d.deepSec ? 2 : 0, (d.deepSec / maxSec) * plotH);
+      var isToday = i === week.length - 1;
+      bars += '<rect x="' + bx.toFixed(1) + '" y="' + (padT + plotH - ah).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ah.toFixed(1) + '" rx="4" fill="rgba(255,255,255,.11)"/>';
+      if (dh > 0) {
+        bars += '<rect x="' + bx.toFixed(1) + '" y="' + (padT + plotH - dh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + dh.toFixed(1) + '" rx="4" fill="' + (isToday ? '#5fd39a' : '#7cc4ff') + '" opacity="' + (isToday ? '.95' : '.75') + '"/>';
+      }
+      if (d.focusScore != null) {
+        var sy = padT + plotH - (Math.max(0, Math.min(100, d.focusScore)) / 100) * plotH;
+        pts.push(cx.toFixed(1) + ',' + sy.toFixed(1));
+        labels += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, sy - 6).toFixed(1) + '" text-anchor="middle" class="fk-cval">' + d.focusScore + '</text>';
+      }
+      labels += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" class="fk-clbl' + (isToday ? ' on' : '') + '">' + esc(isToday ? 'Today' : d.label) + '</text>';
+    });
+    var line = pts.length > 1 ? '<polyline fill="none" stroke="#ffc861" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="' + pts.join(' ') + '"/>' : '';
+    var dots = pts.map(function (pt) {
+      var xy = pt.split(',');
+      return '<circle cx="' + xy[0] + '" cy="' + xy[1] + '" r="3" fill="#ffc861"/>';
+    }).join('');
+    return '<div class="fk-panel fk-chart-panel"><div class="fk-ptitle">7-Day Deep Work &amp; Focus Score' +
+      '<span class="fk-leg"><i style="background:#5fd39a"></i>Deep <i style="background:rgba(255,255,255,.22)"></i>Active <i style="background:#ffc861"></i>Score</span></div>' +
+      '<svg class="fk-svg" viewBox="0 0 ' + W + ' ' + H + '">' + bars + line + dots + labels + '</svg></div>';
+  }
+
+  function renderCategoryDonut(cats, totalSec) {
+    if (!cats || !cats.length) return '';
+    var r = 36, C = 2 * Math.PI * r, off = 0, segs = '';
+    cats.slice(0, 5).forEach(function (c) {
+      var frac = Math.max(0.01, (c.pct || 0) / 100);
+      var len = frac * C;
+      var col = CAT_COLORS[c.category] || '#7d8794';
+      segs += '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="11" stroke-dasharray="' + len.toFixed(1) + ' ' + C.toFixed(1) + '" stroke-dashoffset="' + (-off).toFixed(1) + '" transform="rotate(-90 50 50)"/>';
+      off += len;
+    });
+    return '<svg class="fk-donut" viewBox="0 0 100 100">' +
+      '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="11"/>' +
+      segs +
+      '<text x="50" y="53" text-anchor="middle" class="fk-dt">' + dur(totalSec) + '</text>' +
+      '<text x="50" y="64" text-anchor="middle" class="fk-ds">active</text>' +
+      '</svg>';
+  }
+
   function renderFocus(fs) {
     var h = '<div class="card focus"><div class="label">Focus · Ikuna<span class="meta">' +
       (fs && fs.focus && fs.focus.blockCount ? fs.focus.blockCount + ' deep blocks today' : 'Productivity & time') + '</span></div>';
@@ -1587,33 +1641,43 @@
       '</div></div>';
     h += '</div>';
 
-    // Full-width KPI strip matching Ikuna Dashboard (Focus Score, Active Time, Switches, Breaks)
+    // Full-width KPI strip matching Ikuna Dashboard with yesterday / 7d-avg deltas
     var scoreCol = f.focusScore != null ? (f.focusScore >= 75 ? 'var(--good)' : (f.focusScore >= 50 ? 'var(--warn)' : 'var(--bad)')) : 'var(--text)';
     var swVal = f.switchesToday != null ? f.switchesToday : f.switches15;
     var swLbl = f.switchesToday != null ? 'Switches today' : 'Switches 15m';
     var brkVal = f.breakTodaySec ? dur(f.breakTodaySec) : (f.blockCount ? String(f.blockCount) : '0m');
     var brkLbl = f.breakTodaySec ? ('Breaks (' + (f.breakCount || 0) + ')') : 'Deep blocks';
+    var scoreSub = (f.prevDay && f.prevDay.focusScore != null && f.focusScore != null)
+      ? ((f.focusScore - f.prevDay.focusScore >= 0 ? '+' : '') + (f.focusScore - f.prevDay.focusScore) + ' vs yesterday')
+      : (f.avg7 ? ('7d avg ' + f.avg7.focusScore) : '');
+    var activeSub = f.avg7 ? ('7d avg ' + dur(f.avg7.activeSec)) : '';
+    var swSub = f.avg7 ? ('7d avg ' + f.avg7.switches) : '';
+    var brkSub = f.breakCount && f.breakTodaySec ? ('avg ' + dur(f.breakTodaySec / f.breakCount)) : (f.attentionSpanSec ? ('avg span ' + dur(f.attentionSpanSec)) : '');
+
     h += '<div class="fk-kpis">' +
-      '<div class="fk-kpi"><div class="fk-kval" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div><div class="fk-klbl">Focus score</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active time</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + swVal + '</div><div class="fk-klbl">' + swLbl + '</div></div>' +
-      '<div class="fk-kpi"><div class="fk-kval">' + brkVal + '</div><div class="fk-klbl">' + brkLbl + '</div></div>' +
+      '<div class="fk-kpi"><div class="fk-kval" style="color:' + scoreCol + '">' + (f.focusScore != null ? f.focusScore : '–') + '</div><div class="fk-klbl">Focus score</div>' + (scoreSub ? '<div class="fk-ksub">' + esc(scoreSub) + '</div>' : '') + '</div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + dur(f.activeTodaySec) + '</div><div class="fk-klbl">Active time</div>' + (activeSub ? '<div class="fk-ksub">' + esc(activeSub) + '</div>' : '') + '</div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + swVal + '</div><div class="fk-klbl">' + swLbl + '</div>' + (swSub ? '<div class="fk-ksub">' + esc(swSub) + '</div>' : '') + '</div>' +
+      '<div class="fk-kpi"><div class="fk-kval">' + brkVal + '</div><div class="fk-klbl">' + brkLbl + '</div>' + (brkSub ? '<div class="fk-ksub">' + esc(brkSub) + '</div>' : '') + '</div>' +
       '</div>';
 
-    // Where time went + Top apps today
+    // Graphs + Breakdown row: 7-day trend chart, Category Donut + bars, Top Apps
     var cats = f.byCategory || [];
     var apps = f.topApps || [];
-    if (cats.length || apps.length) {
+    var weekHtml = renderFocusWeekChart(f.week);
+    if (weekHtml || cats.length || apps.length) {
       h += '<div class="fk-panels">';
+      if (weekHtml) h += weekHtml;
       if (cats.length) {
-        h += '<div class="fk-panel"><div class="fk-ptitle">Where time went</div>';
+        h += '<div class="fk-panel"><div class="fk-ptitle">Where time went</div><div class="fk-donut-wrap">' +
+          renderCategoryDonut(cats, f.activeTodaySec) + '<div class="fk-donut-list">';
         cats.slice(0, 5).forEach(function (c) {
           var col = CAT_COLORS[c.category] || '#7d8794';
           h += '<div class="fk-row"><div class="fk-rhead"><span class="fk-lbl"><i class="fk-dot" style="background:' + col + '"></i>' +
             esc(c.label || c.category) + '</span><span class="fk-val">' + dur(c.seconds) + ' · ' + c.pct + '%</span></div>' +
             '<div class="fk-track"><div class="fk-fill" style="width:' + Math.max(3, c.pct) + '%;background:' + col + '"></div></div></div>';
         });
-        h += '</div>';
+        h += '</div></div></div>';
       }
       if (apps.length) {
         h += '<div class="fk-panel"><div class="fk-ptitle">Top apps today</div>';

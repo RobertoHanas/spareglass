@@ -119,7 +119,7 @@ const DISTRACTING = new Set(['entertainment', 'social', 'games']);
 // Pure: turn Ikuna data into what the focus display shows.
 // Accepts either `daySummary` (from `get_activity_summary`, exact full-day
 // totals matching the Ikuna app) or legacy `sessions` + `recent` objects.
-export function computeFocus({ daySummary, sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
+export function computeFocus({ daySummary, dayRange, sessions, recent, shield, now = Date.now(), goalMinutes = 240, driftSwitches = 8 }) {
   const ds = (daySummary && daySummary.summary) || daySummary || null;
   const rawWork = (ds && Array.isArray(ds.workSessions) ? ds.workSessions : null)
     || ((sessions && sessions.workSessions) || []);
@@ -222,6 +222,30 @@ export function computeFocus({ daySummary, sessions, recent, shield, now = Date.
   else state = 'away';
 
   const summary = ds || (recent && recent.recent && recent.recent.summary) || (recent && recent.summary) || {};
+  // 7-day history + yesterday / 7-day average comparisons from get_activity_range.
+  const rawDays = (dayRange && dayRange.range && Array.isArray(dayRange.range.days) ? dayRange.range.days : null)
+    || (dayRange && Array.isArray(dayRange.days) ? dayRange.days : []);
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const week = rawDays.slice(-7).map((d) => {
+    const dt = new Date(`${d.localDate}T12:00:00`);
+    return {
+      date: String(d.localDate || ''),
+      label: Number.isFinite(dt.getTime()) ? DAY_NAMES[dt.getDay()] : String(d.localDate || '').slice(-2),
+      focusScore: d.focusScore != null ? Math.round(Number(d.focusScore)) : null,
+      activeSec: Math.round(Number(d.activeSeconds) || 0),
+      deepSec: Math.round(Number(d.deepWorkSeconds) || 0),
+      switches: d.contextSwitchCount != null ? Math.round(Number(d.contextSwitchCount)) : 0,
+    };
+  });
+  const priorDays = week.length > 1 ? week.slice(0, -1) : [];
+  const prevDay = priorDays.length ? priorDays[priorDays.length - 1] : null;
+  const avg7 = priorDays.length ? {
+    focusScore: Math.round(priorDays.reduce((a, d) => a + (d.focusScore || 0), 0) / priorDays.length),
+    activeSec: Math.round(priorDays.reduce((a, d) => a + d.activeSec, 0) / priorDays.length),
+    deepSec: Math.round(priorDays.reduce((a, d) => a + d.deepSec, 0) / priorDays.length),
+    switches: Math.round(priorDays.reduce((a, d) => a + d.switches, 0) / priorDays.length),
+  } : null;
+
   return {
     state,
     shield: shieldOn ? { startedAt: shield.startedAt, endsAt: shield.endsAt, minutes: shield.minutes } : null,
@@ -239,6 +263,9 @@ export function computeFocus({ daySummary, sessions, recent, shield, now = Date.
     blockCount: blocks.length,
     byCategory,
     topApps,
+    week,
+    prevDay,
+    avg7,
     goalSec: goalMinutes * 60,
     focusScore: summary.focusScore != null ? summary.focusScore : null,
     attentionSpanSec: summary.averageAttentionSpanSeconds != null ? Math.round(summary.averageAttentionSpanSeconds) : null,
@@ -254,11 +281,14 @@ export class IkunaSource {
     this.shield = null;
     this.focus = null;
     this.error = null;
+    this._rangeCache = null;
+    this._rangeAt = 0;
   }
 
   async collect() {
     try {
-      const today = dayKey(this.now());
+      const now = this.now();
+      const today = dayKey(now);
       let daySummary = null;
       let sessions = null;
       let recent = null;
@@ -266,15 +296,24 @@ export class IkunaSource {
         const res = await this.client.callTool('get_activity_summary', { localDate: today });
         if (res && (res.summary || res.activeSeconds != null)) daySummary = res;
       } catch { /* fall back to get_sessions + get_recent_activity */ }
+      if (daySummary && (!this._rangeCache || now - this._rangeAt > 5 * 60000)) {
+        try {
+          const r = await this.client.callTool('get_activity_range', { days: 7 });
+          if (r && ((r.range && Array.isArray(r.range.days)) || Array.isArray(r.days))) {
+            this._rangeCache = r;
+            this._rangeAt = now;
+          }
+        } catch { /* optional 7-day range */ }
+      }
       if (!daySummary) {
         [sessions, recent] = await Promise.all([
           this.client.callTool('get_sessions', { localDate: today, limit: 100 }),
           this.client.callTool('get_recent_activity', {}),
         ]);
       }
-      if (this.shield && this.shield.endsAt <= this.now()) this.shield = null;
+      if (this.shield && this.shield.endsAt <= now) this.shield = null;
       this.focus = computeFocus({
-        daySummary, sessions, recent, shield: this.shield, now: this.now(),
+        daySummary, dayRange: this._rangeCache, sessions, recent, shield: this.shield, now,
         goalMinutes: this.goalMinutes, driftSwitches: this.driftSwitches,
       });
       this.error = null;

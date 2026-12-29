@@ -5442,3 +5442,19 @@ body.tv .card::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,.14);
   border-radius: 99px;
 }
+
+/* Ikuna 7-day chart, category donut & KPI deltas */
+.fk-ksub { font-size: 11px; color: var(--dim); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.fk-chart-panel { flex: 1.25 1 280px; }
+.fk-ptitle { display: flex; align-items: center; justify-content: space-between; }
+.fk-leg { font-size: 10px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--faint); }
+.fk-leg i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: 0; }
+.fk-svg { width: 100%; height: 155px; display: block; margin-top: 4px; }
+.fk-cval { fill: #ffc861; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fk-clbl { fill: var(--faint); font-size: 10px; }
+.fk-clbl.on { fill: var(--text); font-weight: 600; }
+.fk-donut-wrap { display: flex; align-items: center; }
+.fk-donut { width: 96px; height: 96px; flex: 0 0 auto; margin-right: 14px; }
+.fk-dt { fill: var(--text); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fk-ds { fill: var(--faint); font-size: 9px; text-transform: uppercase; letter-spacing: .6px; }
+.fk-donut-list { flex: 1 1 auto; min-width: 0; }
