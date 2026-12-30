@@ -58,9 +58,10 @@ another general desk panel.
   forecast, rules and preview with no log, account or key access.
 - **Module manifest check**: community modules must declare
   `sendsOutsideMac` (every host or data type sent out, or `[]`), a
-  description, and env key names only, never values. A missing
-  `sendsOutsideMac` blocks the module; a missing name only warns, because
-  the loader falls back to the id.
+  description, and env key names only, never values. For this release a
+  missing `sendsOutsideMac` warns and the module still loads, so modules
+  written before the field existed keep working; a missing name only warns
+  too, because the loader falls back to the id.
 
 ## Config
 
