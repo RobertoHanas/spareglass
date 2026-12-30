@@ -88,7 +88,7 @@ export class PairingManager {
     return { id: s.id, name: s.name, scope: s.scope, master: false, deviceBound: !!s.deviceHash };
   }
 
-  createPairingCode({ name = 'Spare screen', scope = 'view', ttlSec = 300 } = {}) {
+  createPairingCode({ name = 'Spare screen', scope = 'view', ttlSec = 300, profile = null } = {}) {
     if (!VALID_SCOPES.has(scope)) throw httpError(400, `invalid scope: ${scope}`);
     const cleanName = String(name || 'Spare screen').trim().slice(0, 60) || 'Spare screen';
     const ttl = Math.min(900, Math.max(30, Number(ttlSec) || 300));
@@ -101,7 +101,7 @@ export class PairingManager {
       const candidate = String(crypto.randomInt(100000, 1000000));
       if (!this.codes.has(candidate)) { code = candidate; break; }
     }
-    const entry = { code, name: cleanName, scope, expiresAt: now + ttl * 1000 };
+    const entry = { code, name: cleanName, scope, expiresAt: now + ttl * 1000, profile: profile || null };
     this.codes.set(code, entry);
     return { ...entry };
   }
@@ -169,6 +169,7 @@ export class PairingManager {
     return {
       screen: { id: screen.id, name: screen.name, scope: screen.scope, createdAt: screen.createdAt },
       token,
+      profile: entry.profile || null,
     };
   }
 

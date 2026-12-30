@@ -204,8 +204,12 @@ function forecastWindow({ used, cap, windowHours, resetsAt, now }) {
   if (resetsAt && resetsAt > now) {
     elapsedHours = windowHours - (resetsAt - now) / 3600000;
   }
-  elapsedHours = Math.min(windowHours, Math.max(0.25, elapsedHours));
-  const burnPerHour = u > 0 ? u / elapsedHours : 0;
+  // A pace needs at least an hour of window behind it. From the first minutes
+  // of a fresh window the rate is noise, and projecting it called a normal
+  // burst critical, so below an hour there is no burn and no projection.
+  const measured = elapsedHours >= 1;
+  elapsedHours = Math.min(windowHours, Math.max(1, elapsedHours));
+  const burnPerHour = measured && u > 0 ? u / elapsedHours : 0;
   const hoursLeft = resetsAt && resetsAt > now ? (resetsAt - now) / 3600000 : windowHours;
   const projectedAtReset = u + burnPerHour * hoursLeft;
   const etaToCapHours = c > u && burnPerHour > 0 ? (c - u) / burnPerHour : null;
@@ -267,18 +271,21 @@ export function extractSignals(snapshot = {}, now = Date.now()) {
   const counts = agents.counts || {};
   const sessions = Array.isArray(agents.sessions) ? agents.sessions : [];
   const approvalWaiting = num(counts.attention) > 0
-    || sessions.some((s) => s && (s.state === 'attention' || s.pending || s.permission));
+    || sessions.some((s) => s && (s.status === 'attention' || s.pending || s.permission));
   const gh = snapshot.integrations && snapshot.integrations.github && snapshot.integrations.github.data;
   const prFailed = !!(gh && Array.isArray(gh.failing) && gh.failing.length);
   const forecast = snapshot.evolution && snapshot.evolution.forecast;
   const quotaCritical = !!(forecast && (forecast.worst === 'critical' || forecast.worst === 'exceeded'));
   const focus = snapshot.focus && snapshot.focus.focus;
+  // The shield's end time lives at focus.shield.endsAt; focus.endsAt never
+  // existed, so the "ends soon" half of the rule could never fire.
+  const shieldEndsAt = num(focus && focus.shield && focus.shield.endsAt);
   const meetingSoon = !!(focus && (focus.state === 'deep' || focus.shield
-    || (focus.endsAt && focus.endsAt - now < 10 * 60000 && focus.endsAt > now)));
+    || (shieldEndsAt && shieldEndsAt > now && shieldEndsAt - now < 10 * 60000)));
   const tickers = Array.isArray(snapshot.tickers) ? snapshot.tickers : [];
   const revenueMove = tickers.some((t) => t && t.changedAt && now - t.changedAt < 10 * 60000
     && Array.isArray(t.history) && t.history.length > 1);
-  const working = num(counts.working) > 0 || sessions.some((s) => s && s.state === 'working');
+  const working = num(counts.working) > 0 || sessions.some((s) => s && s.status === 'working');
   return { approvalWaiting, prFailed, quotaCritical, meetingSoon, revenueMove, working, idle: !working && !approvalWaiting };
 }
 
@@ -318,10 +325,17 @@ export function evaluateAutoRules(signals, evolutionCfg, now = Date.now()) {
 // The phone sends only an action id. Commands, keys and credentials stay on
 // the host. Each action also carries a minimum scope: view screens can never
 // run anything, act screens run desk actions, admin-only actions stay admin.
+// The macro pad repeats a few host actions under its own ids. A scope set on
+// the canonical action applies to its pad twin too, so an act screen cannot
+// lock the Mac through the pad while the same action is admin-only above it.
+const ACTION_ALIASES = { 'm-lock': 'lock-screen', 'm-sleep': 'display-sleep' };
+
 export function actionScopeFor(def, evolutionCfg) {
   const cfg = normalizeEvolutionConfig(evolutionCfg);
   if (!def) return 'admin';
   if (def.id && cfg.actionScopes[def.id]) return cfg.actionScopes[def.id];
+  const twin = def.id ? ACTION_ALIASES[str(def.id, 80)] : null;
+  if (twin && cfg.actionScopes[twin]) return cfg.actionScopes[twin];
   if (def.scope in SCOPE_RANK) return def.scope;
   if (def.minScope in SCOPE_RANK) return def.minScope;
   switch (str(def.type, 30)) {
@@ -349,16 +363,27 @@ export function authorizeAction(def, authScope, evolutionCfg) {
 }
 
 // --------------------------------------------------------- editor validation
+// Hard caps on what a pad can hold. Overflow is reported as an error: the
+// editor used to cut the extra pages, buttons and tickers off the save and
+// report success, which deleted them on the next round trip.
+export const EDITOR_LIMITS = { pages: 12, buttonsPerPage: 24, tickers: 20 };
+
 export function validateMacroPages(pages) {
   const errors = [];
   const seen = new Set();
   const out = [];
-  const list = Array.isArray(pages) ? pages.slice(0, 12) : [];
+  const list = Array.isArray(pages) ? pages.slice(0, EDITOR_LIMITS.pages) : [];
   if (!Array.isArray(pages)) errors.push('macro pages must be a list');
+  if (Array.isArray(pages) && pages.length > EDITOR_LIMITS.pages) {
+    errors.push(`${pages.length} macro pages saved, the limit is ${EDITOR_LIMITS.pages}: nothing was cut off, remove ${pages.length - EDITOR_LIMITS.pages} and save again`);
+  }
   list.forEach((p, pi) => {
     const name = str(p && p.name, 40) || `Page ${pi + 1}`;
     const buttons = [];
-    const rawButtons = p && Array.isArray(p.buttons) ? p.buttons.slice(0, 24) : [];
+    const rawButtons = p && Array.isArray(p.buttons) ? p.buttons.slice(0, EDITOR_LIMITS.buttonsPerPage) : [];
+    if (p && Array.isArray(p.buttons) && p.buttons.length > EDITOR_LIMITS.buttonsPerPage) {
+      errors.push(`${name}: ${p.buttons.length} buttons saved, the limit is ${EDITOR_LIMITS.buttonsPerPage}: nothing was cut off, remove ${p.buttons.length - EDITOR_LIMITS.buttonsPerPage} and save again`);
+    }
     rawButtons.forEach((b, bi) => {
       if (!b || typeof b !== 'object') { errors.push(`${name} button ${bi + 1}: not an object`); return; }
       const type = str(b.type, 30);
@@ -390,8 +415,11 @@ export function validateTickers(tickers) {
   const errors = [];
   const seen = new Set();
   const out = [];
-  const list = Array.isArray(tickers) ? tickers.slice(0, 20) : [];
+  const list = Array.isArray(tickers) ? tickers.slice(0, EDITOR_LIMITS.tickers) : [];
   if (!Array.isArray(tickers)) errors.push('tickers must be a list');
+  if (Array.isArray(tickers) && tickers.length > EDITOR_LIMITS.tickers) {
+    errors.push(`${tickers.length} tickers saved, the limit is ${EDITOR_LIMITS.tickers}: nothing was cut off, remove ${tickers.length - EDITOR_LIMITS.tickers} and save again`);
+  }
   list.forEach((t, i) => {
     if (!t || typeof t !== 'object') { errors.push(`ticker ${i + 1}: not an object`); return; }
     const type = str(t.type, 30);
@@ -472,7 +500,11 @@ export function checkModuleManifest(manifest) {
   const errors = [];
   const warnings = [];
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(str(m.id, 50))) errors.push('manifest id must be lowercase slug');
-  if (!str(m.name, 80)) errors.push('manifest name required');
+  // Neither a missing name nor a missing privacy declaration refuses a
+  // module. The loader has always fallen back to the id for the name, and for
+  // this release an absent sendsOutsideMac warns and still loads, so modules
+  // written before the field existed keep working; both are named in the log.
+  if (!str(m.name, 80)) warnings.push('manifest name missing: the module id is used as its name');
   if (!str(m.description, 240)) warnings.push('manifest description missing: users cannot judge this module');
   if (!Array.isArray(m.sendsOutsideMac)) {
     warnings.push('manifest sendsOutsideMac not declared: list every host or data type this module sends out, or [] for none');

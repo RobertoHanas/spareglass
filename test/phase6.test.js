@@ -11,7 +11,7 @@ test('ModuleManager discovers built-in and custom modules, collects data, and bu
   const customDir = path.join(root, 'data', 'modules', 'ping-box');
   await fs.mkdir(customDir, { recursive: true });
   await fs.writeFile(path.join(customDir, 'manifest.json'), JSON.stringify({
-    id: 'ping-box', name: 'Ping Box', section: 'now', env: [], refreshSeconds: 60,
+    id: 'ping-box', name: 'Ping Box', section: 'now', env: [], refreshSeconds: 60, sendsOutsideMac: [],
   }));
   await fs.writeFile(path.join(customDir, 'server.js'), 'export async function collect() { return { ok: true, ms: 12 }; }\n');
   await fs.writeFile(path.join(customDir, 'card.js'), 'Spareglass.registerCard("ping-box", function(){ return "<div>ok</div>"; });\n');
@@ -32,7 +32,7 @@ test('ModuleManager loads server.mjs without a parent package.json (Node 18 comp
   const dir = path.join(root, 'data', 'modules', 'mjs-box');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
-    id: 'mjs-box', name: 'MJS Box', section: 'now', env: [], refreshSeconds: 60,
+    id: 'mjs-box', name: 'MJS Box', section: 'now', env: [], refreshSeconds: 60, sendsOutsideMac: [],
   }));
   await fs.writeFile(path.join(dir, 'server.mjs'), 'export async function collect() { return { via: "mjs" }; }\n');
 
@@ -48,7 +48,7 @@ test('ModuleManager reports missing env keys without crashing', async () => {
   const dir = path.join(root, 'modules', 'needs-key');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
-    id: 'needs-key', name: 'Needs Key', section: 'growth', env: ['SECRET_XYZ'],
+    id: 'needs-key', name: 'Needs Key', section: 'growth', env: ['SECRET_XYZ'], sendsOutsideMac: [],
   }));
   const mm = new ModuleManager({ root, env: {} });
   await mm.load();

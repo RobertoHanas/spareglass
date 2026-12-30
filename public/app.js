@@ -1999,7 +1999,15 @@
   }
 
   // ---------- page registry ----------
+  // A profile saved on the host for this screen is the page list it renders;
+  // the local selection stays the fallback for screens without one.
+  function screenProfile() {
+    var sp = state.data && state.data.evolution && state.data.evolution.screenProfile;
+    return sp && sp.source === 'screen' && sp.pages && sp.pages.length ? sp : null;
+  }
   function allowedList() {
+    var sp = screenProfile();
+    if (sp) return sp.pages.slice();
     var raw = store.get('spareglass.pages');
     if (!raw) return null;
     return raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
@@ -2747,10 +2755,23 @@
 
   function togglePage(id) {
     var all = ['needs', 'limits', 'sites', 'tokens', 'costs', 'analytics', 'dashboards', 'business', 'search', 'apps', 'release', 'github', 'focus', 'agents', 'macro', 'mac'];
+    var sp = screenProfile();
+    if (sp && !isAdmin()) {
+      toast({ level: 'info', kind: 'info', title: 'Pages are set by this screen profile', body: 'Change it from Devices & Setup on the host' });
+      return;
+    }
     var current = allowedList() || all.filter(function (g) { return !(mode === 'tv' && g === 'macro'); });
     var i = current.indexOf(id);
     if (i >= 0) current.splice(i, 1); else current.push(id);
     if (!current.length) current = ['tokens'];
+    if (sp) {
+      // Keep the host profile and the screen in step instead of writing a
+      // local list the profile would override on the next render.
+      api('/api/screens/' + encodeURIComponent(sp.screenId) + '/profile', 'POST', { template: sp.template, pages: current.slice() })
+        .then(function () { return poll(); })
+        .catch(function (e) { toast({ level: 'warn', kind: 'info', title: 'Profile not saved', body: e.message }); });
+      return;
+    }
     store.set('spareglass.pages', current.length === all.length ? '' : current.join(','));
     render();
   }

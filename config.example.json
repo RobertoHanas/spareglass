@@ -235,7 +235,9 @@
     },
     "actionScopes": {
       "lock-screen": "admin",
-      "display-sleep": "admin"
+      "display-sleep": "admin",
+      "m-lock": "admin",
+      "m-sleep": "admin"
     },
     "screens": {}
   }

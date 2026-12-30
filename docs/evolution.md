@@ -24,12 +24,15 @@ another general desk panel.
 - **QR setup with template**: `POST /api/screens/pair` accepts
   `templateId`; the QR URL carries the template pages and mode, and the
   template scope is a ceiling, so a Wall TV QR can never mint an act or
-  admin screen.
+  admin screen. The code carries the template's profile, and claiming it
+  saves `evolution.screens[screenId]` for the new screen.
 - **Visual editor live preview**: the editor sheet renders exactly what the
   pad will render, with the minimum scope on each button, plus reorder,
   duplicate and test-run. Icon, color and scope are editable per button.
   Server validation (`validateMacroPages`, `validateTickers`) sanitizes,
   dedupes ids, whitelists types and rejects non-http(s) urls before save.
+  The caps (12 pages, 24 buttons per page, 20 tickers) are errors: going
+  over is refused with the count, never silently cut off on save.
 - **Quota forecast**: burn per hour, projected cost by reset, time to cap
   and ok/watch/critical/exceeded status per source for the 5h and 7d
   windows, rendered on the Limits card and exposed in the snapshot.
@@ -41,16 +44,24 @@ another general desk panel.
 - **Action scopes**: a screen sends only an action id. Commands, keys and
   credentials stay on the host. Each action enforces a minimum scope from
   its definition, `evolution.actionScopes` overrides, or type defaults.
-  View screens run nothing; denied attempts are audit-logged.
+  A scope set on `lock-screen` or `display-sleep` also covers the macro pad
+  twins `m-lock` and `m-sleep`, so an act screen cannot lock the Mac through
+  the pad. View screens run nothing; denied attempts are audit-logged.
 - **Per-screen profiles**: `evolution.screens[screenId]` holds template,
   role, mode and pages; `POST /api/screens/:id/profile` (admin) saves one,
-  and the snapshot resolves the profile for the requesting screen.
+  and the snapshot resolves the profile for the requesting screen. A screen
+  with a profile renders the profile's pages; the local page selection is
+  the fallback for screens without one, and toggling pages on a profiled
+  screen (admin) updates the profile instead of a local list.
 - **Demo**: `npm run demo` runs with the Indie Founder template and demo
   flag; `GET /api/evolution/demo` returns self-contained demo templates,
   forecast, rules and preview with no log, account or key access.
 - **Module manifest check**: community modules must declare
   `sendsOutsideMac` (every host or data type sent out, or `[]`), a
-  description, and env key names only, never values.
+  description, and env key names only, never values. For this release a
+  missing `sendsOutsideMac` warns and the module still loads, so modules
+  written before the field existed keep working; a missing name only warns
+  too, because the loader falls back to the id.
 
 ## Config
 
@@ -80,7 +91,9 @@ another general desk panel.
 ## Honest limits
 
 - Forecast is pace-based from local log buckets, not provider quota truth.
-  The 7d window has no single reset, so its projection is pace only.
+  The 7d window has no single reset, so its projection is pace only. A
+  window with less than an hour behind it reports no burn and no projection
+  instead of extrapolating from the first minutes.
 - Auto rules read existing snapshot signals; calendar meeting-soon uses
   focus state until a calendar source is configured.
 - Editor preview is a faithful render model, not drag-and-drop. Reorder is
