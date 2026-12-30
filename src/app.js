@@ -272,6 +272,21 @@ export function createApp(config, deps = {}) {
     (config.actions || []).concat(...macroPages.map((p) => p.buttons))
       .filter((d) => d && d.id).map((d) => [String(d.id), d]));
   const evolutionCfg = () => normalizeEvolutionConfig(config.evolution || {});
+  // A QR minted from a role template carries that screen's profile. Saving it
+  // when the code is claimed is what makes the profile exist on the host, not
+  // only in the pairing URL, so the screen keeps its pages without the query
+  // string and shows up in evolution.screens like an assigned one.
+  async function adoptScreenProfile(claimed) {
+    if (!claimed || !claimed.profile || !claimed.screen || !claimed.screen.id) return;
+    try {
+      const next = evolutionCfg();
+      next.screens[claimed.screen.id] = normalizeScreenProfile(claimed.profile);
+      await patchConfigFile((raw) => { raw.evolution = next; });
+      config.evolution = next;
+    } catch (e) {
+      log('pair', `profile not saved for ${claimed.screen.id}: ${e.message}`);
+    }
+  }
 
   async function patchConfigFile(mutator) {
     const cfgPath = path.join(config.root, 'config.json');
@@ -458,6 +473,7 @@ export function createApp(config, deps = {}) {
           const devName = /iPad/.test(ua) ? 'iPad' : (/iPhone/.test(ua) ? 'iPhone' : (/Android/.test(ua) ? 'Android' : (/Tizen|SMART-TV|Web0S|BRAVIA/i.test(ua) ? 'Smart TV' : undefined)));
           const claimed = pairing.claimPairingCode(pairCode, { name: devName, remoteAddress: ip });
           claimedToken = claimed.token;
+          await adoptScreenProfile(claimed);
           recentPairClaims.set(pairCode, { token: claimedToken, ip, until: now + 15000 });
         } catch { /* fall through to normal index/setup if code expired or invalid */ }
       }
@@ -594,7 +610,10 @@ export function createApp(config, deps = {}) {
       if (b && b.templateId && !tpl) throw Object.assign(new Error(`unknown template: ${b.templateId}`), { status: 400 });
       // Template scope is a ceiling: a Wall TV QR can never mint an act screen.
       const scope = tpl ? tpl.scope : (b && b.scope);
-      const created = pairing.createPairingCode({ ...(b || {}), scope, name: (b && b.name) || (tpl && tpl.name) });
+      const created = pairing.createPairingCode({
+        ...(b || {}), scope, name: (b && b.name) || (tpl && tpl.name),
+        profile: tpl ? normalizeScreenProfile({ template: tpl.id }) : null,
+      });
       const port = (server.address() && server.address().port) || config.port;
       const primary = lanUrlEntries(port, '', plat.id)[0];
       const baseHost = primary ? primary.url.replace(/\/\?t=.*$/, '') : `http://127.0.0.1:${port}`;
@@ -702,7 +721,7 @@ export function createApp(config, deps = {}) {
     }],
     ['POST', /^\/api\/config\/tickers$/, 'admin', async (req, res, m, auth) => {
       const b = await readJson(req);
-      const checked = validateTickers(Array.isArray(b && b.tickers) ? b.tickers.slice(0, 20) : []);
+      const checked = validateTickers(Array.isArray(b && b.tickers) ? b.tickers : []);
       if (!checked.ok) throw Object.assign(new Error(checked.errors.join('; ')), { status: 400 });
       const list = checked.tickers;
       await patchConfigFile((raw) => { raw.tickers = list; });
@@ -898,6 +917,7 @@ export function createApp(config, deps = {}) {
       try {
         const b = await readJson(req);
         const claimed = pairing.claimPairingCode(b.code, { name: b.name, deviceKey: b.deviceKey || deviceKey, remoteAddress: req.socket && req.socket.remoteAddress });
+        await adoptScreenProfile(claimed);
         const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
         res.setHeader('Set-Cookie', `sg_t=${encodeURIComponent(claimed.token)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`);
         return send(res, 200, claimed);
