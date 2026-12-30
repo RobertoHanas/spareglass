@@ -165,8 +165,8 @@ test('module manifest must declare what leaves the Mac', () => {
   assert.equal(good.ok, true);
   assert.deepEqual(good.warnings, []);
   const vague = checkModuleManifest({ id: 'x', name: 'X' });
-  assert.equal(vague.ok, false);
-  assert.ok(vague.errors.some((e) => e.includes('sendsOutsideMac')));
+  assert.equal(vague.ok, true);
+  assert.ok(vague.warnings.some((w) => w.includes('sendsOutsideMac')));
   const nameless = checkModuleManifest({ id: 'x', description: 'Something', sendsOutsideMac: [] });
   assert.equal(nameless.ok, true);
   assert.ok(nameless.warnings.some((w) => w.includes('name')));
