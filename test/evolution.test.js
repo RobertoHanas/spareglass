@@ -165,9 +165,57 @@ test('module manifest must declare what leaves the Mac', () => {
   assert.equal(good.ok, true);
   assert.deepEqual(good.warnings, []);
   const vague = checkModuleManifest({ id: 'x', name: 'X' });
-  assert.ok(vague.warnings.some((w) => w.includes('sendsOutsideMac')));
-  const bad = checkModuleManifest({ id: 'Bad Id', name: 'X', env: ['secret-value'] });
+  assert.equal(vague.ok, false);
+  assert.ok(vague.errors.some((e) => e.includes('sendsOutsideMac')));
+  const nameless = checkModuleManifest({ id: 'x', description: 'Something', sendsOutsideMac: [] });
+  assert.equal(nameless.ok, true);
+  assert.ok(nameless.warnings.some((w) => w.includes('name')));
+  const bad = checkModuleManifest({ id: 'Bad Id', name: 'X', env: ['secret-value'], sendsOutsideMac: [] });
   assert.equal(bad.ok, false);
+});
+
+test('macro pad twins inherit the canonical action scope', () => {
+  const cfg = { actionScopes: { 'lock-screen': 'admin', 'display-sleep': 'admin' } };
+  assert.equal(actionScopeFor({ id: 'm-lock', type: 'keys', key: 'q' }, cfg), 'admin');
+  assert.equal(actionScopeFor({ id: 'm-sleep', type: 'exec', cmd: 'pmset' }, cfg), 'admin');
+  assert.equal(authorizeAction({ id: 'm-lock', type: 'keys' }, 'act', cfg).ok, false);
+  assert.equal(authorizeAction({ id: 'm-lock', type: 'keys' }, 'admin', cfg).ok, true);
+  assert.equal(actionScopeFor({ id: 'm-lock', type: 'keys' }, {}), 'act');
+});
+
+test('editor caps reject overflow instead of cutting it off', () => {
+  const pages = Array.from({ length: 13 }, (_, i) => ({ name: `P${i}`, buttons: [] }));
+  const many = validateMacroPages(pages);
+  assert.equal(many.ok, false);
+  assert.ok(many.errors.some((e) => e.includes('limit is 12')));
+  const buttons = validateMacroPages([{ name: 'Desk', buttons: Array.from({ length: 25 }, (_, i) => ({ id: `b${i}`, label: `B${i}`, type: 'url', value: 'https://example.com' })) }]);
+  assert.equal(buttons.ok, false);
+  assert.ok(buttons.errors.some((e) => e.includes('limit is 24')));
+  const tickers = Array.from({ length: 21 }, (_, i) => ({ id: `t${i}`, label: `T${i}`, type: 'json', url: 'https://example.com' }));
+  assert.equal(validateTickers(tickers).ok, false);
+});
+
+test('forecast does not project a pace from the first minutes of a window', () => {
+  const fresh = quotaForecast({ bySource5h: { claude: { cost: 4, resetsAt: NOW + 5 * 3600000 - 5 * 60000 } }, bySourceWeek: {} }, null, NOW);
+  const h5 = fresh.sources.claude.h5;
+  assert.equal(h5.burnPerHour, 0);
+  assert.equal(h5.projectedAtReset, 4);
+  assert.equal(h5.etaToCapHours, null);
+  assert.equal(h5.status, 'ok');
+});
+
+test('signals read session status and the shield end time', () => {
+  const soon = extractSignals({
+    agents: { counts: {}, sessions: [{ status: 'attention' }, { status: 'working' }] },
+    focus: { focus: { state: 'working', shield: { startedAt: NOW - 25 * 60000, endsAt: NOW + 5 * 60000 } } },
+  }, NOW);
+  assert.equal(soon.approvalWaiting, true);
+  assert.equal(soon.working, true);
+  assert.equal(soon.meetingSoon, true);
+  const dead = extractSignals({ focus: { focus: { state: 'working', endsAt: NOW + 5 * 60000 } } }, NOW);
+  assert.equal(dead.meetingSoon, false);
+  const legacy = extractSignals({ agents: { counts: {}, sessions: [{ state: 'attention' }] } }, NOW);
+  assert.equal(legacy.approvalWaiting, false);
 });
 
 test('demo and snapshot are self-contained', () => {

@@ -15,6 +15,16 @@ function memSettings(init = {}) {
   return { get: () => d, set: (x) => { d = x; return d; } };
 }
 
+test('a pairing code carries its template profile to the claim', () => {
+  const pm = new PairingManager({});
+  const profile = { template: 'ai-coder', role: 'desk-phone', mode: 'phone', pages: ['needs', 'macro'] };
+  const code = pm.createPairingCode({ scope: 'act', profile });
+  assert.deepEqual(code.profile, profile);
+  const claimed = pm.claimPairingCode(code.code);
+  assert.deepEqual(claimed.profile, profile);
+  assert.equal(pm.createPairingCode({ scope: 'view' }).profile, null);
+});
+
 test('scopeAllows enforces view < act < admin hierarchy', () => {
   assert.equal(scopeAllows('view', 'view'), true);
   assert.equal(scopeAllows('view', 'act'), false);
