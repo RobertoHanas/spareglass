@@ -500,13 +500,14 @@ export function checkModuleManifest(manifest) {
   const errors = [];
   const warnings = [];
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(str(m.id, 50))) errors.push('manifest id must be lowercase slug');
-  // A missing name is not a reason to refuse a module: the loader has always
-  // fallen back to the id, so it stays a warning. The declaration this check
-  // exists for is sendsOutsideMac, and an absent one blocks the module.
+  // Neither a missing name nor a missing privacy declaration refuses a
+  // module. The loader has always fallen back to the id for the name, and for
+  // this release an absent sendsOutsideMac warns and still loads, so modules
+  // written before the field existed keep working; both are named in the log.
   if (!str(m.name, 80)) warnings.push('manifest name missing: the module id is used as its name');
   if (!str(m.description, 240)) warnings.push('manifest description missing: users cannot judge this module');
   if (!Array.isArray(m.sendsOutsideMac)) {
-    errors.push('manifest sendsOutsideMac missing: declare every host or data type this module sends out, or [] for none');
+    warnings.push('manifest sendsOutsideMac not declared: list every host or data type this module sends out, or [] for none');
   }
   if (m.env != null && !Array.isArray(m.env)) errors.push('manifest env must be a list of key names');
   if (Array.isArray(m.env) && m.env.some((k) => !/^[A-Z][A-Z0-9_]*$/.test(String(k)))) {
