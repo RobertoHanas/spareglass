@@ -663,6 +663,14 @@ body.tv .btn {
   border-radius: 16px;
 }
 
+body.tv .btn.small,
+body.tv #sheet .btn.small {
+  font-size: 13px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  min-width: 0;
+}
+
 body.tv .muted {
   font-size: 20px;
 }
@@ -1468,12 +1476,13 @@ code {
 
 .sheet-inner {
   width: 100%;
-  max-width: 960px;
+  max-width: none;
   height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background: var(--bg);
-  padding: max(20px, env(safe-area-inset-top)) 24px 48px;
+  padding: 20px 32px 48px;
+  padding-top: max(20px, env(safe-area-inset-top));
 }
 
 .sheet-head {
